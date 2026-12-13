@@ -340,3 +340,55 @@ test("PERT 3-Point Weighted Duration (Te = (O+4M+P)/6, sigma) and Free Slack acr
   // Task 1 starts Mon 23, Task 2 starts Tue 24 with SS+1d lag -> Free Slack wrt Task 2 is 0 mins
   assert.equal(pred.freeSlackMins, 0);
 });
+
+test("Vercel serverless API handler (/api/index.mjs) and in-memory DB fallback", async () => {
+  const prevVercel = process.env.VERCEL;
+  process.env.VERCEL = "";
+  try {
+    const { default: handler } = await import("../api/index.mjs");
+    const mockRes = () => {
+      const out = { status: 0, headers: {}, body: "" };
+      return {
+        out,
+        writeHead(status, headers) {
+          out.status = status;
+          out.headers = headers || {};
+        },
+        end(chunk) {
+          out.body = chunk ? String(chunk) : "";
+        },
+      };
+    };
+
+    const getRes = mockRes();
+    await handler(
+      { method: "GET", url: "/api/index.mjs?__apiPath=/api/project", headers: { host: "example.vercel.app" } },
+      getRes
+    );
+    assert.equal(getRes.out.status, 200);
+    const payload = JSON.parse(getRes.out.body);
+    assert.ok(payload.project);
+    assert.ok(Array.isArray(payload.tasks) && payload.tasks.length > 0);
+    assert.ok(Array.isArray(payload.savedProjects) && payload.savedProjects.length >= 1);
+
+    // Unknown API route should return 404 JSON instead of crashing
+    const notFoundRes = mockRes();
+    await handler(
+      { method: "GET", url: "/api/index.mjs?__apiPath=/api/nonexistent", headers: { host: "example.vercel.app" } },
+      notFoundRes
+    );
+    assert.equal(notFoundRes.out.status, 404);
+
+    // Verify in-memory fallback when sqlite handle is disabled
+    const memStore = new ProjectStore(":memory:");
+    memStore.db = null;
+    const savedBefore = memStore.listSavedProjects();
+    assert.equal(savedBefore.length, 1);
+    const created = memStore.createNewProject({ name: "Memory Fallback Project" });
+    assert.equal(created.project.name, "Memory Fallback Project");
+    const savedAfter = memStore.listSavedProjects();
+    assert.equal(savedAfter.length, 2);
+  } finally {
+    process.env.VERCEL = prevVercel;
+  }
+});

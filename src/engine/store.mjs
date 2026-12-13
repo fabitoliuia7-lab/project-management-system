@@ -4,9 +4,17 @@
  */
 
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+let DatabaseSync = null;
+try {
+  ({ DatabaseSync } = require("node:sqlite"));
+} catch {
+  DatabaseSync = null;
+}
 import {
   PjConstraint,
   PjResourceTypes,
@@ -24,17 +32,31 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export class ProjectStore {
   constructor(dbPath = ":memory:") {
-    this.db = new DatabaseSync(dbPath);
-    const ddl = readFileSync(join(__dirname, "schema.sql"), "utf8");
-    this.db.exec(ddl);
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS MSP_SAVED_PROJECTS (
-        PROJ_UID TEXT PRIMARY KEY,
-        PROJ_NAME TEXT NOT NULL,
-        UPDATED_AT TEXT NOT NULL,
-        STATE_JSON TEXT NOT NULL
-      );
-    `);
+    this.memSavedProjects = new Map();
+    this.db = null;
+    if (DatabaseSync) {
+      try {
+        this.db = new DatabaseSync(dbPath);
+      } catch {
+        try {
+          this.db = new DatabaseSync(":memory:");
+        } catch {
+          this.db = null;
+        }
+      }
+    }
+    if (this.db) {
+      const ddl = readFileSync(join(__dirname, "schema.sql"), "utf8");
+      this.db.exec(ddl);
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS MSP_SAVED_PROJECTS (
+          PROJ_UID TEXT PRIMARY KEY,
+          PROJ_NAME TEXT NOT NULL,
+          UPDATED_AT TEXT NOT NULL,
+          STATE_JSON TEXT NOT NULL
+        );
+      `);
+    }
     this.undoStack = [];
     this.redoStack = [];
     this.lastActionLabel = "";
@@ -346,6 +368,7 @@ export class ProjectStore {
   }
 
   syncToSqlite() {
+    if (!this.db) return;
     const { project, tasks, links, resources, assignments } = this.state;
     this.db.exec("BEGIN");
     try {
@@ -811,13 +834,23 @@ export class ProjectStore {
   }
 
   listSavedProjects() {
-    const cur = this.state.project;
     this.saveCurrentProjectSnapshot();
+    if (!this.db) {
+      return Array.from(this.memSavedProjects.values())
+        .map(({ projUid, name, updatedAt }) => ({ projUid, name, updatedAt }))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }
     return this.db.prepare("SELECT PROJ_UID AS projUid, PROJ_NAME AS name, UPDATED_AT AS updatedAt FROM MSP_SAVED_PROJECTS ORDER BY UPDATED_AT DESC").all();
   }
 
   saveCurrentProjectSnapshot() {
     const p = this.state.project;
+    const updatedAt = new Date().toISOString();
+    const stateJson = JSON.stringify(this.state);
+    if (!this.db) {
+      this.memSavedProjects.set(p.projUid, { projUid: p.projUid, name: p.name, updatedAt, stateJson });
+      return;
+    }
     const stmt = this.db.prepare(`
       INSERT INTO MSP_SAVED_PROJECTS (PROJ_UID, PROJ_NAME, UPDATED_AT, STATE_JSON)
       VALUES (?, ?, ?, ?)
@@ -826,10 +859,16 @@ export class ProjectStore {
         UPDATED_AT = excluded.UPDATED_AT,
         STATE_JSON = excluded.STATE_JSON
     `);
-    stmt.run(p.projUid, p.name, new Date().toISOString(), JSON.stringify(this.state));
+    stmt.run(p.projUid, p.name, updatedAt, stateJson);
   }
 
   loadSavedProject(projUid) {
+    if (!this.db) {
+      const row = this.memSavedProjects.get(projUid);
+      if (!row) throw new Error(`Project ${projUid} not found`);
+      this.state = JSON.parse(row.stateJson);
+      return this.recalcAndPersist();
+    }
     const row = this.db.prepare("SELECT STATE_JSON FROM MSP_SAVED_PROJECTS WHERE PROJ_UID = ?").get(projUid);
     if (!row) throw new Error(`Project ${projUid} not found`);
     this.state = JSON.parse(row.STATE_JSON);
