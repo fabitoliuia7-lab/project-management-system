@@ -156,10 +156,14 @@ async function persistStoreAndBuildPayload(db, user, store, responseState) {
   };
 }
 
+function cleanEnv(val) {
+  return String(val || "").trim().replace(/^["']|["']$/g, "").trim();
+}
+
 export function createApiHandler(db, options = {}) {
   const getAuthCapabilities = () => ({
-    googleEnabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
-    emailResetEnabled: Boolean(process.env.RESEND_API_KEY) || typeof options.sendResetEmail === "function",
+    googleEnabled: Boolean(cleanEnv(process.env.GOOGLE_CLIENT_ID) && cleanEnv(process.env.GOOGLE_CLIENT_SECRET)),
+    emailResetEnabled: Boolean(cleanEnv(process.env.RESEND_API_KEY)) || typeof options.sendResetEmail === "function",
   });
 
   return async function handleApiRequest(req, res, pathname, searchParams = null) {
@@ -353,8 +357,8 @@ export function createApiHandler(db, options = {}) {
     }
 
     if (pathname === "/api/auth/google" && req.method === "GET") {
-      const clientId = process.env.GOOGLE_CLIENT_ID;
-      const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+      const clientId = cleanEnv(process.env.GOOGLE_CLIENT_ID);
+      const clientSecret = cleanEnv(process.env.GOOGLE_CLIENT_SECRET);
       if (!clientId || !clientSecret) {
         return sendRedirect(
           res,
@@ -362,7 +366,7 @@ export function createApiHandler(db, options = {}) {
         );
       }
 
-      const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${getRequestBaseUrl(req)}/api/auth/google/callback`;
+      const redirectUri = cleanEnv(process.env.GOOGLE_REDIRECT_URI) || `${getRequestBaseUrl(req)}/api/auth/google/callback`;
       const secret = await db.getAuthSecret();
       const state = signJwt(
         { nonce: randomBytes(12).toString("hex"), redirectUri },
@@ -402,8 +406,8 @@ export function createApiHandler(db, options = {}) {
         return sendRedirect(res, `/?authError=${encodeURIComponent("Invalid or expired Google OAuth session state.")}`, [clearState]);
       }
 
-      const clientId = process.env.GOOGLE_CLIENT_ID;
-      const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+      const clientId = cleanEnv(process.env.GOOGLE_CLIENT_ID);
+      const clientSecret = cleanEnv(process.env.GOOGLE_CLIENT_SECRET);
       if (!clientId || !clientSecret) {
         return sendRedirect(res, `/?authError=${encodeURIComponent("Google OAuth environment variables are missing.")}`, [clearState]);
       }
@@ -423,7 +427,14 @@ export function createApiHandler(db, options = {}) {
             }),
           });
           if (!tokenRes.ok) {
-            throw new Error(`Google token exchange failed (${tokenRes.status})`);
+            let detail = "";
+            try {
+              const errJson = await tokenRes.json();
+              detail = [errJson.error, errJson.error_description].filter(Boolean).join(": ");
+            } catch {
+              // ignore non-JSON body
+            }
+            throw new Error(`Google token exchange failed (${tokenRes.status})${detail ? `: ${detail}` : ""}`);
           }
           const tokenJson = await tokenRes.json();
           const userInfoRes = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
