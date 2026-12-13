@@ -63,9 +63,23 @@ export class ProjectDatabase {
           email TEXT UNIQUE NOT NULL,
           name TEXT NOT NULL,
           password_hash TEXT NOT NULL,
+          google_id TEXT,
           active_proj_uid TEXT,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+
+        ALTER TABLE app_users ADD COLUMN IF NOT EXISTS google_id TEXT;
+
+        CREATE TABLE IF NOT EXISTS app_password_resets (
+          reset_id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES app_users(user_id) ON DELETE CASCADE,
+          token_hash TEXT NOT NULL,
+          expires_at TIMESTAMPTZ NOT NULL,
+          used_at TIMESTAMPTZ
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_app_password_resets_user
+          ON app_password_resets (user_id, expires_at DESC);
 
         CREATE TABLE IF NOT EXISTS app_projects (
           proj_uid TEXT NOT NULL,
@@ -106,8 +120,17 @@ export class ProjectDatabase {
             email TEXT UNIQUE NOT NULL,
             name TEXT NOT NULL,
             password_hash TEXT NOT NULL,
+            google_id TEXT,
             active_proj_uid TEXT,
             created_at TEXT NOT NULL
+          );
+
+          CREATE TABLE IF NOT EXISTS app_password_resets (
+            reset_id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            token_hash TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            used_at TEXT
           );
 
           CREATE TABLE IF NOT EXISTS app_projects (
@@ -120,6 +143,14 @@ export class ProjectDatabase {
             PRIMARY KEY (user_id, proj_uid)
           );
         `);
+        try {
+          const cols = this.sqlite.prepare(`PRAGMA table_info(app_users)`).all();
+          if (!cols.some((c) => c.name === "google_id")) {
+            this.sqlite.exec(`ALTER TABLE app_users ADD COLUMN google_id TEXT`);
+          }
+        } catch {
+          // ignore if column already exists
+        }
         this.mode = "sqlite";
         return;
       }
@@ -190,7 +221,7 @@ export class ProjectDatabase {
 
     if (this.mode === "postgres") {
       const { rows } = await this.pool.query(
-        `SELECT user_id, email, name, password_hash, active_proj_uid FROM app_users WHERE email = $1`,
+        `SELECT user_id, email, name, password_hash, google_id, active_proj_uid FROM app_users WHERE email = $1`,
         [email]
       );
       const r = rows[0];
@@ -200,6 +231,7 @@ export class ProjectDatabase {
             email: r.email,
             name: r.name,
             passwordHash: r.password_hash,
+            googleId: r.google_id || null,
             activeProjUid: r.active_proj_uid || null,
           }
         : null;
@@ -207,7 +239,7 @@ export class ProjectDatabase {
 
     if (this.mode === "sqlite") {
       const r = this.sqlite
-        .prepare(`SELECT user_id, email, name, password_hash, active_proj_uid FROM app_users WHERE email = ?`)
+        .prepare(`SELECT user_id, email, name, password_hash, google_id, active_proj_uid FROM app_users WHERE email = ?`)
         .get(email);
       return r
         ? {
@@ -215,6 +247,7 @@ export class ProjectDatabase {
             email: r.email,
             name: r.name,
             passwordHash: r.password_hash,
+            googleId: r.google_id || null,
             activeProjUid: r.active_proj_uid || null,
           }
         : null;
@@ -231,7 +264,7 @@ export class ProjectDatabase {
 
     if (this.mode === "postgres") {
       const { rows } = await this.pool.query(
-        `SELECT user_id, email, name, active_proj_uid FROM app_users WHERE user_id = $1`,
+        `SELECT user_id, email, name, google_id, active_proj_uid FROM app_users WHERE user_id = $1`,
         [userId]
       );
       const r = rows[0];
@@ -240,6 +273,7 @@ export class ProjectDatabase {
             userId: r.user_id,
             email: r.email,
             name: r.name,
+            googleId: r.google_id || null,
             activeProjUid: r.active_proj_uid || null,
           }
         : null;
@@ -247,13 +281,14 @@ export class ProjectDatabase {
 
     if (this.mode === "sqlite") {
       const r = this.sqlite
-        .prepare(`SELECT user_id, email, name, active_proj_uid FROM app_users WHERE user_id = ?`)
+        .prepare(`SELECT user_id, email, name, google_id, active_proj_uid FROM app_users WHERE user_id = ?`)
         .get(userId);
       return r
         ? {
             userId: r.user_id,
             email: r.email,
             name: r.name,
+            googleId: r.google_id || null,
             activeProjUid: r.active_proj_uid || null,
           }
         : null;
@@ -265,11 +300,12 @@ export class ProjectDatabase {
       userId: u.userId,
       email: u.email,
       name: u.name,
+      googleId: u.googleId || null,
       activeProjUid: u.activeProjUid || null,
     };
   }
 
-  async createUser({ email: rawEmail, name: rawName, passwordHash }) {
+  async createUser({ email: rawEmail, name: rawName, passwordHash, googleId = null }) {
     await this.init();
     const email = String(rawEmail || "").trim().toLowerCase();
     const name = String(rawName || "").trim() || email.split("@")[0] || "User";
@@ -278,30 +314,130 @@ export class ProjectDatabase {
 
     if (this.mode === "postgres") {
       await this.pool.query(
-        `INSERT INTO app_users (user_id, email, name, password_hash, active_proj_uid)
-         VALUES ($1, $2, $3, $4, NULL)`,
-        [userId, email, name, passwordHash]
+        `INSERT INTO app_users (user_id, email, name, password_hash, google_id, active_proj_uid)
+         VALUES ($1, $2, $3, $4, $5, NULL)`,
+        [userId, email, name, passwordHash, googleId]
       );
-      return { userId, email, name, activeProjUid: null };
+      return { userId, email, name, googleId, activeProjUid: null };
     }
 
     if (this.mode === "sqlite") {
       this.sqlite
         .prepare(
-          `INSERT INTO app_users (user_id, email, name, password_hash, active_proj_uid, created_at)
-           VALUES (?, ?, ?, ?, NULL, ?)`
+          `INSERT INTO app_users (user_id, email, name, password_hash, google_id, active_proj_uid, created_at)
+           VALUES (?, ?, ?, ?, ?, NULL, ?)`
         )
-        .run(userId, email, name, passwordHash, createdAt);
-      return { userId, email, name, activeProjUid: null };
+        .run(userId, email, name, passwordHash, googleId, createdAt);
+      return { userId, email, name, googleId, activeProjUid: null };
     }
 
     if (this.memUsersByEmail.has(email)) {
       throw new Error("Email already exists");
     }
-    const u = { userId, email, name, passwordHash, activeProjUid: null, createdAt };
+    const u = { userId, email, name, passwordHash, googleId, activeProjUid: null, createdAt };
     this.memUsers.set(userId, u);
     this.memUsersByEmail.set(email, userId);
-    return { userId, email, name, activeProjUid: null };
+    return { userId, email, name, googleId, activeProjUid: null };
+  }
+
+  async linkGoogleUser(userId, googleId, name = null) {
+    await this.init();
+    if (!userId || !googleId) return;
+    if (this.mode === "postgres") {
+      await this.pool.query(
+        `UPDATE app_users SET google_id = COALESCE(google_id, $1), name = COALESCE(NULLIF($2, ''), name) WHERE user_id = $3`,
+        [googleId, name || "", userId]
+      );
+      return;
+    }
+    if (this.mode === "sqlite") {
+      this.sqlite
+        .prepare(`UPDATE app_users SET google_id = COALESCE(google_id, ?) WHERE user_id = ?`)
+        .run(googleId, userId);
+      return;
+    }
+    const u = this.memUsers.get(userId);
+    if (u && !u.googleId) u.googleId = googleId;
+  }
+
+  async updateUserPassword(userId, passwordHash) {
+    await this.init();
+    if (this.mode === "postgres") {
+      await this.pool.query(`UPDATE app_users SET password_hash = $1 WHERE user_id = $2`, [passwordHash, userId]);
+      return;
+    }
+    if (this.mode === "sqlite") {
+      this.sqlite.prepare(`UPDATE app_users SET password_hash = ? WHERE user_id = ?`).run(passwordHash, userId);
+      return;
+    }
+    const u = this.memUsers.get(userId);
+    if (u) u.passwordHash = passwordHash;
+  }
+
+  async createPasswordReset(userId, tokenHash, expiresAtIso) {
+    await this.init();
+    const resetId = `rst_${randomUUID()}`;
+    if (this.mode === "postgres") {
+      await this.pool.query(`DELETE FROM app_password_resets WHERE user_id = $1 AND used_at IS NULL`, [userId]);
+      await this.pool.query(
+        `INSERT INTO app_password_resets (reset_id, user_id, token_hash, expires_at)
+         VALUES ($1, $2, $3, $4::timestamptz)`,
+        [resetId, userId, tokenHash, expiresAtIso]
+      );
+      return resetId;
+    }
+    if (this.mode === "sqlite") {
+      this.sqlite.prepare(`DELETE FROM app_password_resets WHERE user_id = ? AND used_at IS NULL`).run(userId);
+      this.sqlite
+        .prepare(`INSERT INTO app_password_resets (reset_id, user_id, token_hash, expires_at, used_at) VALUES (?, ?, ?, ?, NULL)`)
+        .run(resetId, userId, tokenHash, expiresAtIso);
+      return resetId;
+    }
+    this.memResets = this.memResets || new Map();
+    for (const [k, v] of this.memResets.entries()) {
+      if (v.userId === userId && !v.usedAt) this.memResets.delete(k);
+    }
+    this.memResets.set(resetId, { resetId, userId, tokenHash, expiresAt: expiresAtIso, usedAt: null });
+    return resetId;
+  }
+
+  async consumePasswordReset(userId, tokenHash) {
+    await this.init();
+    const nowIso = new Date().toISOString();
+    if (this.mode === "postgres") {
+      const { rows } = await this.pool.query(
+        `UPDATE app_password_resets
+         SET used_at = NOW()
+         WHERE reset_id = (
+           SELECT reset_id FROM app_password_resets
+           WHERE user_id = $1 AND token_hash = $2 AND used_at IS NULL AND expires_at > NOW()
+           ORDER BY expires_at DESC LIMIT 1
+         )
+         RETURNING reset_id`,
+        [userId, tokenHash]
+      );
+      return rows.length > 0;
+    }
+    if (this.mode === "sqlite") {
+      const row = this.sqlite
+        .prepare(
+          `SELECT reset_id FROM app_password_resets
+           WHERE user_id = ? AND token_hash = ? AND used_at IS NULL AND expires_at > ?
+           ORDER BY expires_at DESC LIMIT 1`
+        )
+        .get(userId, tokenHash, nowIso);
+      if (!row) return false;
+      this.sqlite.prepare(`UPDATE app_password_resets SET used_at = ? WHERE reset_id = ?`).run(nowIso, row.reset_id);
+      return true;
+    }
+    this.memResets = this.memResets || new Map();
+    for (const r of this.memResets.values()) {
+      if (r.userId === userId && r.tokenHash === tokenHash && !r.usedAt && r.expiresAt > nowIso) {
+        r.usedAt = nowIso;
+        return true;
+      }
+    }
+    return false;
   }
 
   async setUserActiveProject(userId, projUid) {

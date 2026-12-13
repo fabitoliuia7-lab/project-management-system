@@ -1,7 +1,16 @@
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
 
 export const SESSION_COOKIE_NAME = "msproj_session";
+export const OAUTH_STATE_COOKIE_NAME = "msproj_oauth_state";
 export const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
+
+export function sha256Hex(value) {
+  return createHash("sha256").update(String(value || ""), "utf8").digest("hex");
+}
+
+export function generateSixDigitCode() {
+  return String(randomInt(100000, 1000000));
+}
 
 export function hashPassword(password) {
   if (typeof password !== "string" || password.length < 6) {
@@ -106,4 +115,14 @@ export function buildSessionCookie(token, req) {
 export function buildClearSessionCookie(req) {
   const secure = isHttpsRequest(req) ? "; Secure" : "";
   return `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
+}
+
+export function buildNamedCookie(name, value, req, maxAgeSeconds = 600) {
+  const secure = isHttpsRequest(req) ? "; Secure" : "";
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`;
+}
+
+export function buildClearNamedCookie(name, req) {
+  const secure = isHttpsRequest(req) ? "; Secure" : "";
+  return `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`;
 }

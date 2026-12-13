@@ -1030,7 +1030,7 @@
     </form>
   </dialog>
 
-  <!-- AUTHENTICATION (SIGN IN / CREATE ACCOUNT) DIALOG -->
+  <!-- AUTHENTICATION (SIGN IN / CREATE ACCOUNT / RESET PASSWORD) DIALOG -->
   <dialog id="authDialog" aria-labelledby="authDialogTitle">
     <form id="authForm" method="dialog">
       <div class="dlg-header">
@@ -1038,11 +1038,26 @@
         <button type="button" class="dlg-close" id="btnCloseAuthDialog" aria-label="Close" hidden>✕</button>
       </div>
       <div class="dlg-body">
-        <div class="auth-tabs" role="tablist" aria-label="Authentication Mode">
+        <div class="auth-tabs" id="authTabsBar" role="tablist" aria-label="Authentication Mode">
           <button type="button" class="auth-tab active" id="authTabLogin" role="tab" aria-selected="true">Sign In</button>
           <button type="button" class="auth-tab" id="authTabRegister" role="tab" aria-selected="false">Create Account</button>
         </div>
+
+        <button type="button" class="google-auth-btn" id="btnGoogleAuth">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.24 1.25-.96 2.31-2.04 3.02l3.3 2.56c1.92-1.77 3.04-4.38 3.04-7.48 0-.71-.06-1.4-.18-2.06H12z"/>
+            <path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.62-2.42l-3.3-2.56c-.91.61-2.08.97-3.32.97-2.55 0-4.71-1.72-5.48-4.04H3.1v2.64A10 10 0 0 0 12 22z"/>
+            <path fill="#4A90E2" d="M6.52 13.95a5.98 5.98 0 0 1 0-3.9V7.41H3.1a10 10 0 0 0 0 9.18l3.42-2.64z"/>
+            <path fill="#FBBC05" d="M12 6.01c1.47 0 2.79.51 3.83 1.5l2.87-2.87C16.95 3.02 14.7 2 12 2A10 10 0 0 0 3.1 7.41l3.42 2.64C7.29 7.73 9.45 6.01 12 6.01z"/>
+          </svg>
+          <span id="btnGoogleAuthLabel">Continue with Google</span>
+        </button>
+
+        <div class="auth-divider" id="authDivider"><span>or use email</span></div>
+
         <div id="authError" class="auth-error" hidden></div>
+        <div id="authSuccess" class="auth-success" hidden></div>
+
         <div class="dlg-grid">
           <label class="span-2" id="authNameWrap" hidden>
             Full Name
@@ -1052,10 +1067,29 @@
             Email Address
             <input type="email" id="authEmail" placeholder="you@company.com" required autocomplete="email">
           </label>
-          <label class="span-2">
+          <label class="span-2" id="authPasswordWrap">
             Password (min 6 characters)
             <input type="password" id="authPassword" minlength="6" required autocomplete="current-password">
           </label>
+
+          <div class="span-2 auth-links-row" id="authForgotRow">
+            <button type="button" class="auth-text-link" id="btnForgotPassword">Forgot password?</button>
+          </div>
+
+          <div class="span-2 auth-reset-box" id="authResetBox" hidden>
+            <div class="auth-reset-actions">
+              <button type="button" class="toolbar-btn" id="btnSendResetCode">Send 6-Digit Reset Code</button>
+              <button type="button" class="auth-text-link" id="btnBackToLogin">← Back to Sign In</button>
+            </div>
+            <label>
+              6-Digit Verification Code
+              <input type="text" id="authResetCode" inputmode="numeric" maxlength="12" placeholder="123456">
+            </label>
+            <label>
+              New Password (min 6 characters)
+              <input type="password" id="authNewPassword" minlength="6" autocomplete="new-password">
+            </label>
+          </div>
         </div>
         <p class="auth-note" id="authStorageNote"></p>
       </div>

@@ -897,26 +897,42 @@ export class ProjectStore {
     return this.recalcAndPersist();
   }
 
-  createNewProject({ name = "New Project", startDate } = {}) {
-    this.saveCurrentProjectSnapshot();
-    const projUid = `proj-${Date.now()}`;
-    const start = startDate ? `${startDate.slice(0, 10)}T08:00:00.000Z` : "2026-11-23T08:00:00.000Z";
-    const seed = this.createSeedProject();
-    this.state = {
-      ...seed,
+  static createEmptyWorkspace({ name = "My Project", startDate } = {}) {
+    const tmp = new ProjectStore(":memory:", { skipSeed: true, skipSqlite: true });
+    const projUid = `proj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const todayIso = `${new Date().toISOString().slice(0, 10)}T08:00:00.000Z`;
+    const start = startDate ? `${startDate.slice(0, 10)}T08:00:00.000Z` : todayIso;
+    const base = tmp.createSeedProject();
+    tmp.state = {
+      ...base,
       project: {
-        ...seed.project,
+        ...base.project,
         projUid,
         name,
         title: name,
+        author: "",
+        manager: "",
+        company: "",
         startDate: start,
+        statusDate: start,
+        currentDate: start,
+        baselineSavedDate: null,
+        baselinesSaved: {},
       },
-      tasks: [
-        { uid: 1, id: 1, name: "Project Kickoff & Planning", outlineLevel: 1, parentUid: null, durationMins: 2 * 480, priority: 500, type: 0, constraintType: 0, percentComplete: 0, fixedCost: 0, sprintUid: 1, boardColumnUid: 1 },
-      ],
+      customColumns: [],
+      resources: [],
+      tasks: [],
       links: [],
       assignments: [],
     };
+    tmp.state = recalculateProject(tmp.state);
+    return tmp;
+  }
+
+  createNewProject({ name = "New Project", startDate } = {}) {
+    this.saveCurrentProjectSnapshot();
+    const empty = ProjectStore.createEmptyWorkspace({ name, startDate });
+    this.state = empty.state;
     this.recalcAndPersist();
     this.saveCurrentProjectSnapshot();
     return this.state;

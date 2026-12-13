@@ -22,7 +22,9 @@ const RATE_TABLE_NAMES = {
 let appState = null;
 let currentUser = null;
 let storageMode = "memory";
-let authMode = "login"; // "login" | "register"
+let googleEnabled = false;
+let emailResetEnabled = false;
+let authMode = "login"; // "login" | "register" | "forgot"
 let selectedTaskUid = null;
 let showCriticalPath = true;
 let showBaseline = true;
@@ -581,26 +583,83 @@ function fmtCurrency(val) {
   return `$${Number(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-function setAuthMode(nextMode) {
-  authMode = nextMode === "register" ? "register" : "login";
-  const isReg = authMode === "register";
-  document.getElementById("authTabLogin")?.classList.toggle("active", !isReg);
-  document.getElementById("authTabRegister")?.classList.toggle("active", isReg);
-  document.getElementById("authTabLogin")?.setAttribute("aria-selected", String(!isReg));
-  document.getElementById("authTabRegister")?.setAttribute("aria-selected", String(isReg));
-  const nameWrap = document.getElementById("authNameWrap");
-  if (nameWrap) nameWrap.hidden = !isReg;
-  const title = document.getElementById("authDialogTitle");
-  if (title) title.textContent = isReg ? "Create Project Account" : "Sign In to Project";
-  const submitBtn = document.getElementById("btnAuthSubmit");
-  if (submitBtn) submitBtn.textContent = isReg ? "Create Account" : "Sign In";
-  const pwd = document.getElementById("authPassword");
-  if (pwd) pwd.autocomplete = isReg ? "new-password" : "current-password";
+function clearAuthAlerts() {
   const errEl = document.getElementById("authError");
+  const okEl = document.getElementById("authSuccess");
   if (errEl) {
     errEl.textContent = "";
     errEl.hidden = true;
   }
+  if (okEl) {
+    okEl.textContent = "";
+    okEl.hidden = true;
+  }
+}
+
+function showAuthError(msg) {
+  const errEl = document.getElementById("authError");
+  const okEl = document.getElementById("authSuccess");
+  if (okEl) okEl.hidden = true;
+  if (errEl) {
+    errEl.textContent = msg || "";
+    errEl.hidden = !msg;
+  }
+}
+
+function showAuthSuccess(msg) {
+  const errEl = document.getElementById("authError");
+  const okEl = document.getElementById("authSuccess");
+  if (errEl) errEl.hidden = true;
+  if (okEl) {
+    okEl.textContent = msg || "";
+    okEl.hidden = !msg;
+  }
+}
+
+function setAuthMode(nextMode) {
+  authMode = nextMode === "register" ? "register" : nextMode === "forgot" ? "forgot" : "login";
+  const isReg = authMode === "register";
+  const isForgot = authMode === "forgot";
+
+  document.getElementById("authTabLogin")?.classList.toggle("active", !isReg && !isForgot);
+  document.getElementById("authTabRegister")?.classList.toggle("active", isReg);
+  document.getElementById("authTabLogin")?.setAttribute("aria-selected", String(!isReg && !isForgot));
+  document.getElementById("authTabRegister")?.setAttribute("aria-selected", String(isReg));
+
+  const tabsBar = document.getElementById("authTabsBar");
+  const googleBtn = document.getElementById("btnGoogleAuth");
+  const divider = document.getElementById("authDivider");
+  const nameWrap = document.getElementById("authNameWrap");
+  const pwdWrap = document.getElementById("authPasswordWrap");
+  const pwdInput = document.getElementById("authPassword");
+  const forgotRow = document.getElementById("authForgotRow");
+  const resetBox = document.getElementById("authResetBox");
+  const resetCodeInput = document.getElementById("authResetCode");
+  const newPwdInput = document.getElementById("authNewPassword");
+  const title = document.getElementById("authDialogTitle");
+  const submitBtn = document.getElementById("btnAuthSubmit");
+
+  if (tabsBar) tabsBar.hidden = isForgot;
+  if (googleBtn) googleBtn.hidden = isForgot;
+  if (divider) divider.hidden = isForgot;
+  if (nameWrap) nameWrap.hidden = !isReg;
+  if (pwdWrap) pwdWrap.hidden = isForgot;
+  if (pwdInput) {
+    pwdInput.required = !isForgot;
+    pwdInput.autocomplete = isReg ? "new-password" : "current-password";
+  }
+  if (forgotRow) forgotRow.hidden = isForgot;
+  if (resetBox) resetBox.hidden = !isForgot;
+  if (resetCodeInput) resetCodeInput.required = isForgot;
+  if (newPwdInput) newPwdInput.required = isForgot;
+
+  if (title) {
+    title.textContent = isForgot ? "Reset Your Password" : isReg ? "Create Project Account" : "Sign In to Project";
+  }
+  if (submitBtn) {
+    submitBtn.textContent = isForgot ? "Update Password" : isReg ? "Create Account" : "Sign In";
+  }
+  clearAuthAlerts();
 }
 
 function openAuthDialog(message = "") {
@@ -615,11 +674,7 @@ function openAuthDialog(message = "") {
         ? "Connected to Neon PostgreSQL database. Your projects persist securely to your account."
         : "Running with local fallback storage (connect Neon DATABASE_URL for cloud PostgreSQL persistence).";
   }
-  const errEl = document.getElementById("authError");
-  if (errEl) {
-    errEl.textContent = message || "";
-    errEl.hidden = !message;
-  }
+  showAuthError(message);
   if (!dlg.open) dlg.showModal();
 }
 
@@ -643,11 +698,51 @@ function updateAuthUi() {
 
 document.getElementById("authTabLogin")?.addEventListener("click", () => setAuthMode("login"));
 document.getElementById("authTabRegister")?.addEventListener("click", () => setAuthMode("register"));
+document.getElementById("btnForgotPassword")?.addEventListener("click", () => setAuthMode("forgot"));
+document.getElementById("btnBackToLogin")?.addEventListener("click", () => setAuthMode("login"));
 document.getElementById("btnCloseAuthDialog")?.addEventListener("click", () => {
   if (currentUser) document.getElementById("authDialog")?.close();
 });
 document.getElementById("authDialog")?.addEventListener("cancel", (e) => {
   if (!currentUser) e.preventDefault();
+});
+
+document.getElementById("btnGoogleAuth")?.addEventListener("click", () => {
+  if (!googleEnabled) {
+    showAuthError(
+      "Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel Environment Variables and add /api/auth/google/callback as an Authorized Redirect URI in Google Cloud Console."
+    );
+    return;
+  }
+  window.location.href = "/api/auth/google";
+});
+
+document.getElementById("btnSendResetCode")?.addEventListener("click", async () => {
+  const email = document.getElementById("authEmail")?.value?.trim() || "";
+  if (!email) {
+    showAuthError("Please enter your email address first.");
+    return;
+  }
+  const btn = document.getElementById("btnSendResetCode");
+  if (btn) btn.disabled = true;
+  clearAuthAlerts();
+  try {
+    const res = await fetch("/api/auth/forgot-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showAuthError(data.error || "Could not send reset email.");
+      return;
+    }
+    showAuthSuccess(data.message || "Reset code sent to your email.");
+  } catch (err) {
+    showAuthError(err?.message || "Network error sending reset code.");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 });
 
 document.getElementById("btnAuthAction")?.addEventListener("click", async () => {
@@ -670,11 +765,31 @@ document.getElementById("authForm")?.addEventListener("submit", async (e) => {
   const email = document.getElementById("authEmail")?.value?.trim() || "";
   const password = document.getElementById("authPassword")?.value || "";
   const name = document.getElementById("authName")?.value?.trim() || "";
-  const errEl = document.getElementById("authError");
+  const resetCode = document.getElementById("authResetCode")?.value?.trim() || "";
+  const newPassword = document.getElementById("authNewPassword")?.value || "";
   const submitBtn = document.getElementById("btnAuthSubmit");
   if (submitBtn) submitBtn.disabled = true;
-  if (errEl) errEl.hidden = true;
+  clearAuthAlerts();
+
   try {
+    if (authMode === "forgot") {
+      const res = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, code: resetCode, newPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAuthError(data.error || "Failed to reset password.");
+        return;
+      }
+      document.getElementById("authResetCode").value = "";
+      document.getElementById("authNewPassword").value = "";
+      setAuthMode("login");
+      showAuthSuccess(data.message || "Password updated. You can now sign in.");
+      return;
+    }
+
     const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
     const res = await fetch(endpoint, {
       method: "POST",
@@ -683,37 +798,43 @@ document.getElementById("authForm")?.addEventListener("submit", async (e) => {
     });
     const data = await res.json();
     if (!res.ok) {
-      if (errEl) {
-        errEl.textContent = data.error || "Authentication failed.";
-        errEl.hidden = false;
-      }
+      showAuthError(data.error || "Authentication failed.");
       return;
     }
     currentUser = data.user;
     storageMode = data.storageMode || storageMode;
+    googleEnabled = Boolean(data.googleEnabled ?? googleEnabled);
+    emailResetEnabled = Boolean(data.emailResetEnabled ?? emailResetEnabled);
     updateAuthUi();
     document.getElementById("authPassword").value = "";
     document.getElementById("authDialog")?.close();
     await fetchProject();
   } catch (err) {
-    if (errEl) {
-      errEl.textContent = err?.message || "Network error during sign-in.";
-      errEl.hidden = false;
-    }
+    showAuthError(err?.message || "Network error during authentication.");
   } finally {
     if (submitBtn) submitBtn.disabled = false;
   }
 });
 
 async function fetchProject() {
+  const urlParams = new URLSearchParams(window.location.search);
+  const urlAuthError = urlParams.get("authError");
+  if (urlAuthError) {
+    urlParams.delete("authError");
+    const cleanUrl = `${window.location.pathname}${urlParams.toString() ? `?${urlParams}` : ""}`;
+    window.history.replaceState({}, "", cleanUrl);
+  }
+
   const authRes = await fetch("/api/auth/me");
   const authInfo = await authRes.json();
   storageMode = authInfo.storageMode || storageMode;
+  googleEnabled = Boolean(authInfo.googleEnabled);
+  emailResetEnabled = Boolean(authInfo.emailResetEnabled);
   currentUser = authInfo.authenticated ? authInfo.user : null;
   updateAuthUi();
   if (!currentUser) {
     setAuthMode("login");
-    openAuthDialog();
+    openAuthDialog(urlAuthError || "");
     return;
   }
   const res = await fetch("/api/project");
@@ -1283,7 +1404,13 @@ function renderWbsTable() {
   const totalCols = 12 + extraCols.length;
   let editRowIdx = 0;
 
-  visibleRows.forEach((item) => {
+  if (visibleRows.length === 0) {
+    const emptyTr = document.createElement("tr");
+    emptyTr.className = "empty-wbs-row";
+    emptyTr.innerHTML = `<td colspan="${totalCols}">This project has no tasks yet. Click <strong>+ Add Task</strong>, <strong>+ Milestone</strong>, or <strong>Import…</strong> to start planning.</td>`;
+    tbody.appendChild(emptyTr);
+  } else {
+    visibleRows.forEach((item) => {
     if (item.isGroupHeader) {
       const trGroup = document.createElement("tr");
       trGroup.className = "group-header-row";
@@ -1464,7 +1591,8 @@ function renderWbsTable() {
     });
 
     tbody.appendChild(tr);
-  });
+    });
+  }
 
   initResizableTableColumns("wbsTable");
 }
@@ -1480,7 +1608,8 @@ window.addEventListener("keydown", async (e) => {
     newProjectDialog.open ||
     addColumnDialog.open ||
     projectInfoDialog.open ||
-    recurringTaskDialog.open;
+    recurringTaskDialog.open ||
+    document.getElementById("authDialog")?.open;
 
   if ((e.ctrlKey || e.metaKey) && !anyDialogOpen && !isTyping) {
     if (e.key.toLowerCase() === "z" && !e.shiftKey) {

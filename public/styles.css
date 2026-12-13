@@ -1518,3 +1518,90 @@ dialog::backdrop {
   font-size: 11px;
   color: var(--text-sub);
 }
+
+.google-auth-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  inline-size: 100%;
+  block-size: 32px;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  background: var(--bg-sheet);
+  color: var(--text-main);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.google-auth-btn:hover {
+  background: var(--bg-hover);
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 11px;
+  color: var(--text-sub);
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  border-block-start: 1px solid var(--grid-line);
+}
+
+.auth-links-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-start: -4px;
+}
+
+.auth-text-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--proj-accent);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.auth-reset-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--grid-line);
+  border-radius: 2px;
+  background: var(--bg-header);
+}
+
+.auth-reset-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.auth-success {
+  margin-block-end: 10px;
+  padding: 6px 8px;
+  border-radius: 2px;
+  border: 1px solid var(--proj-green);
+  background: rgba(33, 115, 70, 0.12);
+  color: var(--proj-green);
+  font-size: 11.5px;
+}
+
+.empty-wbs-row td {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-sub);
+  font-style: italic;
+}

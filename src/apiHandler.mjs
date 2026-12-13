@@ -1,8 +1,15 @@
+import { randomBytes } from "node:crypto";
 import {
+  buildClearNamedCookie,
   buildClearSessionCookie,
+  buildNamedCookie,
   buildSessionCookie,
   extractAuthToken,
+  generateSixDigitCode,
   hashPassword,
+  OAUTH_STATE_COOKIE_NAME,
+  parseCookies,
+  sha256Hex,
   signJwt,
   verifyJwt,
   verifyPassword,
@@ -33,6 +40,47 @@ export function sendJson(res, status, data, extraHeaders = {}) {
   res.end(JSON.stringify(data));
 }
 
+function sendRedirect(res, location, setCookies = []) {
+  const headers = { Location: location };
+  if (setCookies.length === 1) headers["Set-Cookie"] = setCookies[0];
+  else if (setCookies.length > 1) headers["Set-Cookie"] = setCookies;
+  res.writeHead(302, headers);
+  res.end();
+}
+
+function getRequestBaseUrl(req) {
+  const proto =
+    req?.headers?.["x-forwarded-proto"] ||
+    req?.headers?.["X-Forwarded-Proto"] ||
+    (process.env.VERCEL ? "https" : "http");
+  const host = req?.headers?.["x-forwarded-host"] || req?.headers?.host || "localhost:3456";
+  return `${proto}://${host}`;
+}
+
+async function sendResetEmailViaResend({ email, name, code, baseUrl }) {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) return false;
+  const from = process.env.RESET_FROM_EMAIL || "Project App <onboarding@resend.dev>";
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from,
+      to: [email],
+      subject: "Your Project App password reset code",
+      text: `Hi ${name || "there"},\n\nUse this 6-digit code to reset your password (expires in 15 minutes): ${code}\n\nOpen ${baseUrl} and click "Forgot password?" -> "Reset Password".\n\nIf you did not request this, you can safely ignore this email.`,
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Email service error (${res.status}): ${errText || res.statusText}`);
+  }
+  return true;
+}
+
 async function resolveAuthenticatedUser(req, db) {
   const token = extractAuthToken(req);
   if (!token) return null;
@@ -42,17 +90,16 @@ async function resolveAuthenticatedUser(req, db) {
   return db.getUserById(claims.sub);
 }
 
-async function createAndSaveSeedProject(db, userId) {
-  const seedStore = new ProjectStore(":memory:", { skipSqlite: true });
-  seedStore.state.project.projUid = `proj-seed-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const projUid = seedStore.state.project.projUid;
+async function createAndSaveEmptyProject(db, userId) {
+  const emptyStore = ProjectStore.createEmptyWorkspace({ name: "My Project" });
+  const projUid = emptyStore.state.project.projUid;
   await db.saveProjectForUser(userId, {
     projUid,
-    name: seedStore.state.project.name,
-    state: seedStore.state,
-    history: seedStore.exportHistory(),
+    name: emptyStore.state.project.name,
+    state: emptyStore.state,
+    history: emptyStore.exportHistory(),
   });
-  return { projUid, store: seedStore };
+  return { projUid, store: emptyStore };
 }
 
 async function loadUserStore(req, db, user, searchParams) {
@@ -85,7 +132,7 @@ async function loadUserStore(req, db, user, searchParams) {
     }
   }
 
-  const { store } = await createAndSaveSeedProject(db, user.userId);
+  const { store } = await createAndSaveEmptyProject(db, user.userId);
   return store;
 }
 
@@ -109,7 +156,12 @@ async function persistStoreAndBuildPayload(db, user, store, responseState) {
   };
 }
 
-export function createApiHandler(db) {
+export function createApiHandler(db, options = {}) {
+  const getAuthCapabilities = () => ({
+    googleEnabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+    emailResetEnabled: Boolean(process.env.RESEND_API_KEY) || typeof options.sendResetEmail === "function",
+  });
+
   return async function handleApiRequest(req, res, pathname, searchParams = null) {
     if (!pathname.startsWith("/api/")) {
       return false;
@@ -119,12 +171,14 @@ export function createApiHandler(db) {
 
     // ---- Public Authentication Endpoints ----
     if (pathname === "/api/auth/me" && req.method === "GET") {
+      const caps = getAuthCapabilities();
       const user = await resolveAuthenticatedUser(req, db);
       if (!user) {
         sendJson(res, 200, {
           authenticated: false,
           user: null,
           storageMode: db.getStorageMode(),
+          ...caps,
         });
         return true;
       }
@@ -137,6 +191,7 @@ export function createApiHandler(db) {
           activeProjUid: user.activeProjUid,
         },
         storageMode: db.getStorageMode(),
+        ...caps,
       });
       return true;
     }
@@ -167,7 +222,7 @@ export function createApiHandler(db) {
         name: name || email.split("@")[0],
         passwordHash: hashPassword(password),
       });
-      const { projUid } = await createAndSaveSeedProject(db, user.userId);
+      const { projUid } = await createAndSaveEmptyProject(db, user.userId);
       const secret = await db.getAuthSecret();
       const token = signJwt({ sub: user.userId, email: user.email, name: user.name }, secret);
 
@@ -179,6 +234,7 @@ export function createApiHandler(db) {
           user: { ...user, activeProjUid: projUid },
           token,
           storageMode: db.getStorageMode(),
+          ...getAuthCapabilities(),
         },
         { "Set-Cookie": buildSessionCookie(token, req) }
       );
@@ -212,10 +268,199 @@ export function createApiHandler(db) {
           },
           token,
           storageMode: db.getStorageMode(),
+          ...getAuthCapabilities(),
         },
         { "Set-Cookie": buildSessionCookie(token, req) }
       );
       return true;
+    }
+
+    if (pathname === "/api/auth/forgot-password" && req.method === "POST") {
+      const body = await readJsonBody(req);
+      const email = String(body.email || "").trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        sendJson(res, 400, { error: "Please enter a valid email address." });
+        return true;
+      }
+
+      const mailer = options.sendResetEmail || (process.env.RESEND_API_KEY ? sendResetEmailViaResend : null);
+      if (!mailer) {
+        sendJson(res, 503, {
+          error: "Password reset emails are not configured yet. Add RESEND_API_KEY in Vercel Environment Variables (or sign in with Google).",
+          emailConfigured: false,
+        });
+        return true;
+      }
+
+      const user = await db.getUserByEmail(email);
+      if (user) {
+        const code = generateSixDigitCode();
+        const expiresAtIso = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+        await db.createPasswordReset(user.userId, sha256Hex(code), expiresAtIso);
+        await mailer({
+          email: user.email,
+          name: user.name,
+          code,
+          baseUrl: getRequestBaseUrl(req),
+        });
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        emailSent: true,
+        message: "If an account exists for that email, a 6-digit password reset code has been sent.",
+      });
+      return true;
+    }
+
+    if (pathname === "/api/auth/reset-password" && req.method === "POST") {
+      const body = await readJsonBody(req);
+      const email = String(body.email || "").trim().toLowerCase();
+      const code = String(body.code || "").trim();
+      const newPassword = String(body.newPassword || "");
+
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        sendJson(res, 400, { error: "Please enter a valid email address." });
+        return true;
+      }
+      if (!code) {
+        sendJson(res, 400, { error: "Please enter the 6-digit reset code." });
+        return true;
+      }
+      if (newPassword.length < 6) {
+        sendJson(res, 400, { error: "New password must be at least 6 characters." });
+        return true;
+      }
+
+      const user = await db.getUserByEmail(email);
+      if (!user) {
+        sendJson(res, 400, { error: "Invalid or expired reset code." });
+        return true;
+      }
+
+      const valid = await db.consumePasswordReset(user.userId, sha256Hex(code));
+      if (!valid) {
+        sendJson(res, 400, { error: "Invalid or expired reset code." });
+        return true;
+      }
+
+      await db.updateUserPassword(user.userId, hashPassword(newPassword));
+      sendJson(res, 200, {
+        ok: true,
+        message: "Password updated successfully. You can now sign in with your new password.",
+      });
+      return true;
+    }
+
+    if (pathname === "/api/auth/google" && req.method === "GET") {
+      const clientId = process.env.GOOGLE_CLIENT_ID;
+      const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+      if (!clientId || !clientSecret) {
+        return sendRedirect(
+          res,
+          `/?authError=${encodeURIComponent("Google Sign-In is not configured yet. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel Environment Variables.")}`
+        );
+      }
+
+      const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${getRequestBaseUrl(req)}/api/auth/google/callback`;
+      const secret = await db.getAuthSecret();
+      const state = signJwt(
+        { nonce: randomBytes(12).toString("hex"), redirectUri },
+        secret,
+        600
+      );
+
+      const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      authUrl.searchParams.set("client_id", clientId);
+      authUrl.searchParams.set("redirect_uri", redirectUri);
+      authUrl.searchParams.set("response_type", "code");
+      authUrl.searchParams.set("scope", "openid email profile");
+      authUrl.searchParams.set("state", state);
+      authUrl.searchParams.set("prompt", "select_account");
+
+      sendRedirect(res, authUrl.toString(), [
+        buildNamedCookie(OAUTH_STATE_COOKIE_NAME, state, req, 600),
+      ]);
+      return true;
+    }
+
+    if (pathname === "/api/auth/google/callback" && req.method === "GET") {
+      const clearState = buildClearNamedCookie(OAUTH_STATE_COOKIE_NAME, req);
+      const oauthErr = searchParams?.get("error");
+      if (oauthErr) {
+        return sendRedirect(res, `/?authError=${encodeURIComponent(`Google Sign-In cancelled (${oauthErr}).`)}`, [clearState]);
+      }
+
+      const code = searchParams?.get("code");
+      const state = searchParams?.get("state");
+      const cookies = parseCookies(req.headers?.cookie || req.headers?.Cookie);
+      const cookieState = cookies[OAUTH_STATE_COOKIE_NAME];
+      const secret = await db.getAuthSecret();
+      const stateClaims = state ? verifyJwt(state, secret) : null;
+
+      if (!code || !state || !cookieState || state !== cookieState || !stateClaims?.redirectUri) {
+        return sendRedirect(res, `/?authError=${encodeURIComponent("Invalid or expired Google OAuth session state.")}`, [clearState]);
+      }
+
+      const clientId = process.env.GOOGLE_CLIENT_ID;
+      const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+      if (!clientId || !clientSecret) {
+        return sendRedirect(res, `/?authError=${encodeURIComponent("Google OAuth environment variables are missing.")}`, [clearState]);
+      }
+
+      const exchangeProfile =
+        options.exchangeGoogleCode ||
+        (async (oauthCode, redirectUri) => {
+          const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              code: oauthCode,
+              client_id: clientId,
+              client_secret: clientSecret,
+              redirect_uri: redirectUri,
+              grant_type: "authorization_code",
+            }),
+          });
+          if (!tokenRes.ok) {
+            throw new Error(`Google token exchange failed (${tokenRes.status})`);
+          }
+          const tokenJson = await tokenRes.json();
+          const userInfoRes = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
+            headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+          });
+          if (!userInfoRes.ok) {
+            throw new Error(`Failed to read Google profile (${userInfoRes.status})`);
+          }
+          return userInfoRes.json();
+        });
+
+      try {
+        const profile = await exchangeProfile(code, stateClaims.redirectUri);
+        const email = String(profile?.email || "").trim().toLowerCase();
+        if (!email || profile.email_verified === false) {
+          return sendRedirect(res, `/?authError=${encodeURIComponent("Google account must have a verified email address.")}`, [clearState]);
+        }
+
+        let user = await db.getUserByEmail(email);
+        if (!user) {
+          user = await db.createUser({
+            email,
+            name: profile.name || email.split("@")[0],
+            passwordHash: hashPassword(randomBytes(24).toString("hex")),
+            googleId: String(profile.sub || ""),
+          });
+          await createAndSaveEmptyProject(db, user.userId);
+        } else if (profile.sub) {
+          await db.linkGoogleUser(user.userId, String(profile.sub), profile.name || "");
+        }
+
+        const sessionToken = signJwt({ sub: user.userId, email: user.email, name: user.name }, secret);
+        sendRedirect(res, "/", [clearState, buildSessionCookie(sessionToken, req)]);
+        return true;
+      } catch (err) {
+        return sendRedirect(res, `/?authError=${encodeURIComponent(err?.message || "Google Sign-In failed.")}`, [clearState]);
+      }
     }
 
     if (pathname === "/api/auth/logout" && req.method === "POST") {
