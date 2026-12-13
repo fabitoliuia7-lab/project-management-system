@@ -2,14 +2,18 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ProjectStore } from "./src/engine/store.mjs";
+import { ProjectDatabase } from "./src/db/database.mjs";
 import { createApiHandler, sendJson } from "./src/apiHandler.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_ROOT = resolve(__dirname, "public");
 const PORT = Number(process.env.PORT) || 3456;
-const store = new ProjectStore(join(__dirname, "project.sqlite"));
-const handleApiRequest = createApiHandler(store);
+
+const db = new ProjectDatabase({
+  postgresUrl: process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.NEON_DATABASE_URL || null,
+  sqlitePath: join(__dirname, "project.sqlite"),
+});
+const handleApiRequest = createApiHandler(db);
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -24,7 +28,7 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://localhost:${PORT}`);
 
-    if (await handleApiRequest(req, res, url.pathname)) {
+    if (await handleApiRequest(req, res, url.pathname, url.searchParams)) {
       return;
     }
 

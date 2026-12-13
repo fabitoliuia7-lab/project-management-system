@@ -31,10 +31,10 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 export class ProjectStore {
-  constructor(dbPath = ":memory:") {
+  constructor(dbPath = ":memory:", options = {}) {
     this.memSavedProjects = new Map();
     this.db = null;
-    if (DatabaseSync) {
+    if (!options.skipSqlite && DatabaseSync) {
       try {
         this.db = new DatabaseSync(dbPath);
       } catch {
@@ -61,6 +61,10 @@ export class ProjectStore {
     this.redoStack = [];
     this.lastActionLabel = "";
     this.changedCells = { tasks: {}, resources: {} };
+    if (options.skipSeed) {
+      this.state = null;
+      return;
+    }
     this.state = this.createSeedProject();
     // Pre-populate baseline start/finish/duration on seed tasks
     this.state = recalculateProject(this.state);
@@ -72,6 +76,24 @@ export class ProjectStore {
       t.baselineWorkMins = t.workMins;
     }
     this.recalcAndPersist();
+  }
+
+  static fromSerialized(state, history = {}) {
+    const store = new ProjectStore(":memory:", { skipSeed: true, skipSqlite: true });
+    store.undoStack = Array.isArray(history?.undoStack) ? history.undoStack.slice(-20) : [];
+    store.redoStack = Array.isArray(history?.redoStack) ? history.redoStack.slice(-20) : [];
+    store.lastActionLabel = history?.lastActionLabel || "";
+    store.changedCells = { tasks: {}, resources: {} };
+    store.state = recalculateProject(structuredClone(state));
+    return store;
+  }
+
+  exportHistory() {
+    return {
+      undoStack: this.undoStack.slice(-20),
+      redoStack: this.redoStack.slice(-20),
+      lastActionLabel: this.lastActionLabel || "",
+    };
   }
 
   pushTransaction(label) {

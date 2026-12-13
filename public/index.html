@@ -24,9 +24,12 @@
       <div class="titlebar-right">
         <span class="status-indicator" id="overallocNotice" hidden>Overallocated resources</span>
         <button type="button" class="toolbar-btn" id="btnPrintProject" title="Print Current View or Save as PDF">Print / PDF</button>
-        <a class="toolbar-btn" href="/api/export/xml" download="Project.xml">Export XML</a>
-        <a class="toolbar-btn" href="/api/export/csv" download="Project.csv">Export CSV</a>
-        <a class="toolbar-btn" href="/api/export/json" download="Project.json">Export JSON</a>
+        <a class="toolbar-btn" id="btnExportXml" href="/api/export/xml" download="Project.xml">Export XML</a>
+        <a class="toolbar-btn" id="btnExportCsv" href="/api/export/csv" download="Project.csv">Export CSV</a>
+        <a class="toolbar-btn" id="btnExportJson" href="/api/export/json" download="Project.json">Export JSON</a>
+        <span class="app-divider">|</span>
+        <span class="auth-user-pill" id="userAccountBadge" hidden></span>
+        <button type="button" class="toolbar-btn" id="btnAuthAction">Sign In</button>
       </div>
     </header>
 
@@ -1023,6 +1026,41 @@
       <div class="dlg-footer">
         <button type="button" class="toolbar-btn" id="btnCancelRecDialog">Cancel</button>
         <button type="submit" class="toolbar-btn primary">Insert Series</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- AUTHENTICATION (SIGN IN / CREATE ACCOUNT) DIALOG -->
+  <dialog id="authDialog" aria-labelledby="authDialogTitle">
+    <form id="authForm" method="dialog">
+      <div class="dlg-header">
+        <h2 id="authDialogTitle">Sign In to Project</h2>
+        <button type="button" class="dlg-close" id="btnCloseAuthDialog" aria-label="Close" hidden>✕</button>
+      </div>
+      <div class="dlg-body">
+        <div class="auth-tabs" role="tablist" aria-label="Authentication Mode">
+          <button type="button" class="auth-tab active" id="authTabLogin" role="tab" aria-selected="true">Sign In</button>
+          <button type="button" class="auth-tab" id="authTabRegister" role="tab" aria-selected="false">Create Account</button>
+        </div>
+        <div id="authError" class="auth-error" hidden></div>
+        <div class="dlg-grid">
+          <label class="span-2" id="authNameWrap" hidden>
+            Full Name
+            <input type="text" id="authName" placeholder="e.g., Elena Rostova" autocomplete="name">
+          </label>
+          <label class="span-2">
+            Email Address
+            <input type="email" id="authEmail" placeholder="you@company.com" required autocomplete="email">
+          </label>
+          <label class="span-2">
+            Password (min 6 characters)
+            <input type="password" id="authPassword" minlength="6" required autocomplete="current-password">
+          </label>
+        </div>
+        <p class="auth-note" id="authStorageNote"></p>
+      </div>
+      <div class="dlg-footer">
+        <button type="submit" class="toolbar-btn primary" id="btnAuthSubmit">Sign In</button>
       </div>
     </form>
   </dialog>

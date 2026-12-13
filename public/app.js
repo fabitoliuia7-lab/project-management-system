@@ -20,6 +20,9 @@ const RATE_TABLE_NAMES = {
 };
 
 let appState = null;
+let currentUser = null;
+let storageMode = "memory";
+let authMode = "login"; // "login" | "register"
 let selectedTaskUid = null;
 let showCriticalPath = true;
 let showBaseline = true;
@@ -29,6 +32,35 @@ let pendingCalendarExceptions = [];
 const customRowHeights = new Map(); // taskUid -> heightPx (default 26)
 const collapsedSummaryUids = new Set(); // summary task UIDs collapsed via outline toggle
 let calendarViewDate = null; // First day of displayed month in Monthly Calendar view
+
+const nativeFetch = window.fetch.bind(window);
+window.fetch = async (input, init = {}) => {
+  const url = typeof input === "string" ? input : input?.url || "";
+  if (!url.startsWith("/api/")) {
+    return nativeFetch(input, init);
+  }
+  const headers = new Headers(init.headers || {});
+  const needsProjectHeader =
+    !url.startsWith("/api/auth/") &&
+    url !== "/api/projects/load" &&
+    url !== "/api/projects/new" &&
+    url !== "/api/projects/import";
+  if (needsProjectHeader && appState?.project?.projUid && !headers.has("x-project-uid")) {
+    headers.set("x-project-uid", appState.project.projUid);
+  }
+  const res = await nativeFetch(input, {
+    ...init,
+    credentials: "same-origin",
+    headers,
+  });
+  if (res.status === 401 && !url.startsWith("/api/auth/")) {
+    currentUser = null;
+    updateAuthUi();
+    openAuthDialog("Please sign in to access your saved projects.");
+    throw new Error("Authentication required");
+  }
+  return res;
+};
 
 const CONSTRAINT_SHORT = {
   0: "ASAP",
@@ -549,10 +581,147 @@ function fmtCurrency(val) {
   return `$${Number(val || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+function setAuthMode(nextMode) {
+  authMode = nextMode === "register" ? "register" : "login";
+  const isReg = authMode === "register";
+  document.getElementById("authTabLogin")?.classList.toggle("active", !isReg);
+  document.getElementById("authTabRegister")?.classList.toggle("active", isReg);
+  document.getElementById("authTabLogin")?.setAttribute("aria-selected", String(!isReg));
+  document.getElementById("authTabRegister")?.setAttribute("aria-selected", String(isReg));
+  const nameWrap = document.getElementById("authNameWrap");
+  if (nameWrap) nameWrap.hidden = !isReg;
+  const title = document.getElementById("authDialogTitle");
+  if (title) title.textContent = isReg ? "Create Project Account" : "Sign In to Project";
+  const submitBtn = document.getElementById("btnAuthSubmit");
+  if (submitBtn) submitBtn.textContent = isReg ? "Create Account" : "Sign In";
+  const pwd = document.getElementById("authPassword");
+  if (pwd) pwd.autocomplete = isReg ? "new-password" : "current-password";
+  const errEl = document.getElementById("authError");
+  if (errEl) {
+    errEl.textContent = "";
+    errEl.hidden = true;
+  }
+}
+
+function openAuthDialog(message = "") {
+  const dlg = document.getElementById("authDialog");
+  if (!dlg) return;
+  const closeBtn = document.getElementById("btnCloseAuthDialog");
+  if (closeBtn) closeBtn.hidden = !currentUser;
+  const noteEl = document.getElementById("authStorageNote");
+  if (noteEl) {
+    noteEl.textContent =
+      storageMode === "postgres"
+        ? "Connected to Neon PostgreSQL database. Your projects persist securely to your account."
+        : "Running with local fallback storage (connect Neon DATABASE_URL for cloud PostgreSQL persistence).";
+  }
+  const errEl = document.getElementById("authError");
+  if (errEl) {
+    errEl.textContent = message || "";
+    errEl.hidden = !message;
+  }
+  if (!dlg.open) dlg.showModal();
+}
+
+function updateAuthUi() {
+  const badge = document.getElementById("userAccountBadge");
+  const btn = document.getElementById("btnAuthAction");
+  if (badge) {
+    if (currentUser) {
+      const dbTag = storageMode === "postgres" ? "Neon Postgres" : storageMode;
+      badge.textContent = `${currentUser.name || currentUser.email} (${dbTag})`;
+      badge.hidden = false;
+    } else {
+      badge.textContent = "";
+      badge.hidden = true;
+    }
+  }
+  if (btn) {
+    btn.textContent = currentUser ? "Sign Out" : "Sign In";
+  }
+}
+
+document.getElementById("authTabLogin")?.addEventListener("click", () => setAuthMode("login"));
+document.getElementById("authTabRegister")?.addEventListener("click", () => setAuthMode("register"));
+document.getElementById("btnCloseAuthDialog")?.addEventListener("click", () => {
+  if (currentUser) document.getElementById("authDialog")?.close();
+});
+document.getElementById("authDialog")?.addEventListener("cancel", (e) => {
+  if (!currentUser) e.preventDefault();
+});
+
+document.getElementById("btnAuthAction")?.addEventListener("click", async () => {
+  if (!currentUser) {
+    setAuthMode("login");
+    openAuthDialog();
+    return;
+  }
+  await fetch("/api/auth/logout", { method: "POST" });
+  currentUser = null;
+  appState = null;
+  selectedTaskUid = null;
+  updateAuthUi();
+  setAuthMode("login");
+  openAuthDialog();
+});
+
+document.getElementById("authForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const email = document.getElementById("authEmail")?.value?.trim() || "";
+  const password = document.getElementById("authPassword")?.value || "";
+  const name = document.getElementById("authName")?.value?.trim() || "";
+  const errEl = document.getElementById("authError");
+  const submitBtn = document.getElementById("btnAuthSubmit");
+  if (submitBtn) submitBtn.disabled = true;
+  if (errEl) errEl.hidden = true;
+  try {
+    const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, name, password }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      if (errEl) {
+        errEl.textContent = data.error || "Authentication failed.";
+        errEl.hidden = false;
+      }
+      return;
+    }
+    currentUser = data.user;
+    storageMode = data.storageMode || storageMode;
+    updateAuthUi();
+    document.getElementById("authPassword").value = "";
+    document.getElementById("authDialog")?.close();
+    await fetchProject();
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err?.message || "Network error during sign-in.";
+      errEl.hidden = false;
+    }
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
+});
+
 async function fetchProject() {
+  const authRes = await fetch("/api/auth/me");
+  const authInfo = await authRes.json();
+  storageMode = authInfo.storageMode || storageMode;
+  currentUser = authInfo.authenticated ? authInfo.user : null;
+  updateAuthUi();
+  if (!currentUser) {
+    setAuthMode("login");
+    openAuthDialog();
+    return;
+  }
   const res = await fetch("/api/project");
   appState = await res.json();
-  if (!selectedTaskUid && appState.tasks.length > 0) {
+  if (appState.currentUser) currentUser = appState.currentUser;
+  if (appState.storageMode) storageMode = appState.storageMode;
+  updateAuthUi();
+  if (!selectedTaskUid && appState.tasks?.length > 0) {
     selectedTaskUid = appState.tasks[0].uid;
   }
   renderAll();
@@ -583,6 +752,16 @@ function updateSelectedTaskActionButtons() {
 
 function renderAll() {
   if (!appState) return;
+  if (appState.currentUser) currentUser = appState.currentUser;
+  if (appState.storageMode) storageMode = appState.storageMode;
+  updateAuthUi();
+  const uidQ = appState.project?.projUid ? `?projUid=${encodeURIComponent(appState.project.projUid)}` : "";
+  const expXml = document.getElementById("btnExportXml");
+  const expCsv = document.getElementById("btnExportCsv");
+  const expJson = document.getElementById("btnExportJson");
+  if (expXml) expXml.href = `/api/export/xml${uidQ}`;
+  if (expCsv) expCsv.href = `/api/export/csv${uidQ}`;
+  if (expJson) expJson.href = `/api/export/json${uidQ}`;
   if (!appState.tasks.some((t) => t.uid === selectedTaskUid)) {
     selectedTaskUid = appState.tasks[0]?.uid ?? null;
   }

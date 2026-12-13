@@ -341,54 +341,136 @@ test("PERT 3-Point Weighted Duration (Te = (O+4M+P)/6, sigma) and Free Slack acr
   assert.equal(pred.freeSlackMins, 0);
 });
 
-test("Vercel serverless API handler (/api/index.mjs) and in-memory DB fallback", async () => {
-  const prevVercel = process.env.VERCEL;
-  process.env.VERCEL = "";
-  try {
-    const { default: handler } = await import("../api/index.mjs");
-    const mockRes = () => {
-      const out = { status: 0, headers: {}, body: "" };
-      return {
-        out,
-        writeHead(status, headers) {
-          out.status = status;
-          out.headers = headers || {};
-        },
-        end(chunk) {
-          out.body = chunk ? String(chunk) : "";
-        },
-      };
+test("Multi-user Authentication, JWT Sessions, Per-User DB Isolation, and Vercel Handler", async () => {
+  const { ProjectDatabase } = await import("../src/db/database.mjs");
+  const { createApiHandler, sendJson } = await import("../src/apiHandler.mjs");
+  const { default: vercelHandler } = await import("../api/index.mjs");
+
+  const db = new ProjectDatabase({ sqlitePath: ":memory:" });
+  const api = createApiHandler(db);
+
+  const callApi = async ({ method = "GET", path = "/api/project", body = undefined, headers = {} } = {}) => {
+    const out = { status: 0, headers: {}, body: "" };
+    const req = {
+      method,
+      url: path,
+      body,
+      headers: { host: "localhost", ...headers },
     };
+    const res = {
+      writeHead(status, h) {
+        out.status = status;
+        out.headers = h || {};
+      },
+      end(chunk) {
+        out.body = chunk ? String(chunk) : "";
+      },
+    };
+    const parsed = new URL(path, "http://localhost");
+    const handled = await api(req, res, parsed.pathname, parsed.searchParams);
+    if (!handled) sendJson(res, 404, { error: "API route not found" });
+    return { status: out.status, headers: out.headers, json: out.body ? JSON.parse(out.body) : null };
+  };
 
-    const getRes = mockRes();
-    await handler(
-      { method: "GET", url: "/api/index.mjs?__apiPath=/api/project", headers: { host: "example.vercel.app" } },
-      getRes
-    );
-    assert.equal(getRes.out.status, 200);
-    const payload = JSON.parse(getRes.out.body);
-    assert.ok(payload.project);
-    assert.ok(Array.isArray(payload.tasks) && payload.tasks.length > 0);
-    assert.ok(Array.isArray(payload.savedProjects) && payload.savedProjects.length >= 1);
+  // 1. Unauthenticated checks
+  const anonMe = await callApi({ path: "/api/auth/me" });
+  assert.equal(anonMe.status, 200);
+  assert.equal(anonMe.json.authenticated, false);
 
-    // Unknown API route should return 404 JSON instead of crashing
-    const notFoundRes = mockRes();
-    await handler(
-      { method: "GET", url: "/api/index.mjs?__apiPath=/api/nonexistent", headers: { host: "example.vercel.app" } },
-      notFoundRes
-    );
-    assert.equal(notFoundRes.out.status, 404);
+  const anonProj = await callApi({ path: "/api/project" });
+  assert.equal(anonProj.status, 401);
 
-    // Verify in-memory fallback when sqlite handle is disabled
-    const memStore = new ProjectStore(":memory:");
-    memStore.db = null;
-    const savedBefore = memStore.listSavedProjects();
-    assert.equal(savedBefore.length, 1);
-    const created = memStore.createNewProject({ name: "Memory Fallback Project" });
-    assert.equal(created.project.name, "Memory Fallback Project");
-    const savedAfter = memStore.listSavedProjects();
-    assert.equal(savedAfter.length, 2);
-  } finally {
-    process.env.VERCEL = prevVercel;
-  }
+  // 2. Register Alice -> receives Set-Cookie + JWT token & starter project
+  const regAlice = await callApi({
+    method: "POST",
+    path: "/api/auth/register",
+    body: { email: "alice@example.com", name: "Alice", password: "password123" },
+  });
+  assert.equal(regAlice.status, 201);
+  assert.equal(regAlice.json.authenticated, true);
+  assert.ok(regAlice.json.token);
+  const aliceCookie = regAlice.headers["Set-Cookie"].split(";")[0];
+
+  // Duplicate email blocked
+  const dupAlice = await callApi({
+    method: "POST",
+    path: "/api/auth/register",
+    body: { email: "alice@example.com", name: "Alice 2", password: "password123" },
+  });
+  assert.equal(dupAlice.status, 409);
+
+  // 3. Authenticated project fetch + mutation + undo across DB persistence
+  const aliceProj = await callApi({
+    path: "/api/project",
+    headers: { cookie: aliceCookie },
+  });
+  assert.equal(aliceProj.status, 200);
+  assert.equal(aliceProj.json.currentUser.email, "alice@example.com");
+  const baseTaskCount = aliceProj.json.tasks.length;
+
+  const added = await callApi({
+    method: "POST",
+    path: "/api/tasks",
+    body: { name: "Alice Private DB Task", durationDays: 2 },
+    headers: { cookie: aliceCookie },
+  });
+  assert.equal(added.status, 200);
+  assert.equal(added.json.tasks.length, baseTaskCount + 1);
+  assert.equal(added.json.undoInfo.canUndo, true);
+
+  const undone = await callApi({
+    method: "POST",
+    path: "/api/undo",
+    headers: { cookie: aliceCookie },
+  });
+  assert.equal(undone.status, 200);
+  assert.equal(undone.json.tasks.length, baseTaskCount);
+
+  // 4. Register Bob -> completely isolated projects
+  const regBob = await callApi({
+    method: "POST",
+    path: "/api/auth/register",
+    body: { email: "bob@example.com", name: "Bob", password: "bobpassword" },
+  });
+  assert.equal(regBob.status, 201);
+  const bobProjects = await callApi({
+    path: "/api/projects",
+    headers: { authorization: `Bearer ${regBob.json.token}` },
+  });
+  assert.equal(bobProjects.status, 200);
+  assert.equal(bobProjects.json.length, 1);
+  assert.notEqual(bobProjects.json[0].projUid, aliceProj.json.project.projUid);
+
+  // 5. Wrong password login rejected, valid login succeeds
+  const badLogin = await callApi({
+    method: "POST",
+    path: "/api/auth/login",
+    body: { email: "alice@example.com", password: "wrong" },
+  });
+  assert.equal(badLogin.status, 401);
+
+  const okLogin = await callApi({
+    method: "POST",
+    path: "/api/auth/login",
+    body: { email: "alice@example.com", password: "password123" },
+  });
+  assert.equal(okLogin.status, 200);
+  assert.equal(okLogin.json.authenticated, true);
+
+  // 6. Verify Vercel handler enforces auth and handles __apiPath rewrite
+  const out = { status: 0, headers: {}, body: "" };
+  await vercelHandler(
+    { method: "GET", url: "/api/index.mjs?__apiPath=/api/project", headers: { host: "example.vercel.app" } },
+    {
+      writeHead(status, h) {
+        out.status = status;
+        out.headers = h || {};
+      },
+      end(chunk) {
+        out.body = chunk ? String(chunk) : "";
+      },
+    }
+  );
+  assert.equal(out.status, 401);
+  await db.close();
 });

@@ -1463,3 +1463,58 @@ dialog::backdrop {
     display: block !important;
   }
 }
+
+/* Authentication UI */
+.auth-user-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.auth-tabs {
+  display: flex;
+  gap: 6px;
+  margin-block-end: 10px;
+  border-block-end: 1px solid var(--grid-line);
+  padding-block-end: 8px;
+}
+
+.auth-tab {
+  flex: 1;
+  block-size: 28px;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  background: var(--bg-header);
+  color: var(--text-main);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auth-tab.active {
+  background: var(--proj-green);
+  border-color: var(--proj-green);
+  color: #ffffff;
+}
+
+.auth-error {
+  margin-block-end: 10px;
+  padding: 6px 8px;
+  border-radius: 2px;
+  border: 1px solid var(--crit-red);
+  background: rgba(197, 15, 31, 0.1);
+  color: var(--crit-red);
+  font-size: 11.5px;
+}
+
+.auth-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--text-sub);
+}
