@@ -1,0 +1,18 @@
+# Runtime databases
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+
+# Node.js / Dependencies
+node_modules/
+npm-debug.log*
+
+# Environment & Secrets
+.env
+.env.*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log

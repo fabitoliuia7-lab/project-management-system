@@ -1,0 +1,10 @@
+{
+  "name": "ms-project-clone",
+  "version": "1.0.0",
+  "description": "Clean-room Project Management & Scheduling Engine modeled on reverse-engineered WINPROJ.EXE & MSPRJ.OLB architecture (TBknd*, MSP_*, CPM, Work Triangle, StartDriver, Resource Leveling, MSPDI XML)",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/engine.test.mjs"
+  }
+}

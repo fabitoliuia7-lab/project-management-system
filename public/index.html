@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Project</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Application Bar -->
+    <header class="app-titlebar">
+      <div class="app-identity">
+        <span class="app-icon">P</span>
+        <span class="app-name">Project</span>
+        <span class="app-divider">|</span>
+        <select id="projectSwitcher" class="titlebar-select" aria-label="Switch Project"></select>
+        <button type="button" class="toolbar-btn" id="btnNewProject" title="Create New Project">New</button>
+        <button type="button" class="toolbar-btn" id="btnProjectInfo" title="Project Information, Status Date &amp; Calculation Options">Project Info</button>
+        <label class="toolbar-btn" for="fileImportInput" title="Import .mpp (OLE2), MSPDI .xml, .csv, or .json">Import…</label>
+        <input type="file" id="fileImportInput" accept=".mpp,.xml,.csv,.json" hidden>
+      </div>
+      <div class="titlebar-right">
+        <span class="status-indicator" id="overallocNotice" hidden>Overallocated resources</span>
+        <button type="button" class="toolbar-btn" id="btnPrintProject" title="Print Current View or Save as PDF">Print / PDF</button>
+        <a class="toolbar-btn" href="/api/export/xml" download="Project.xml">Export XML</a>
+        <a class="toolbar-btn" href="/api/export/csv" download="Project.csv">Export CSV</a>
+        <a class="toolbar-btn" href="/api/export/json" download="Project.json">Export JSON</a>
+      </div>
+    </header>
+
+    <!-- Ribbon Menu & Command Bar -->
+    <div class="ribbon">
+      <div class="ribbon-tabs" role="tablist" aria-label="Views">
+        <button type="button" class="ribbon-tab active" data-view="gantt">Gantt Chart</button>
+        <button type="button" class="ribbon-tab" data-view="network">Network Diagram</button>
+        <button type="button" class="ribbon-tab" data-view="team-planner">Team Planner</button>
+        <button type="button" class="ribbon-tab" data-view="calendar">Calendar</button>
+        <button type="button" class="ribbon-tab" data-view="task-usage">Task Usage</button>
+        <button type="button" class="ribbon-tab" data-view="res-usage">Resource Usage</button>
+        <button type="button" class="ribbon-tab" data-view="board">Task Board</button>
+        <button type="button" class="ribbon-tab" data-view="resources">Resource Sheet</button>
+        <button type="button" class="ribbon-tab" data-view="evm">Cost &amp; Earned Value</button>
+        <button type="button" class="ribbon-tab" data-view="reports">Reports</button>
+      </div>
+
+      <div class="ribbon-toolbar">
+        <div class="toolbar-group">
+          <button type="button" class="toolbar-btn" id="btnUndo" title="Undo (Ctrl+Z)" disabled>↶ Undo</button>
+          <button type="button" class="toolbar-btn" id="btnRedo" title="Redo (Ctrl+Y)" disabled>↷ Redo</button>
+        </div>
+        <span class="toolbar-sep"></span>
+        <div class="toolbar-group">
+          <button type="button" class="toolbar-btn primary" id="btnAddTask">+ Add Task</button>
+          <button type="button" class="toolbar-btn" id="btnAddMilestone">+ Milestone</button>
+          <button type="button" class="toolbar-btn" id="btnAddRecurring" title="Insert Recurring Task Series">+ Recurring</button>
+          <button type="button" class="toolbar-btn" id="btnAddColumn" title="Insert Built-in or Custom Column">+ Column</button>
+          <button type="button" class="toolbar-btn" id="btnSplitTask" title="Split / Unsplit Selected Task across a non-working gap (MSP_SPLITS)">Split Task</button>
+          <button type="button" class="toolbar-btn" id="btnToggleActive" title="Inactivate / Activate Selected Task for What-If Scheduling (Task.Active)">Inactivate</button>
+          <button type="button" class="toolbar-btn" id="btnDeleteTask" title="Delete Selected Task (Del)">Delete</button>
+        </div>
+        <span class="toolbar-sep"></span>
+        <div class="toolbar-group">
+          <button type="button" class="toolbar-btn" id="btnMoveTaskUp" title="Move Selected Task Up in WBS">↑ Up</button>
+          <button type="button" class="toolbar-btn" id="btnMoveTaskDown" title="Move Selected Task Down in WBS">↓ Down</button>
+          <button type="button" class="toolbar-btn" id="btnIndentTask" title="Indent Task (Make Subtask)">Indent →</button>
+          <button type="button" class="toolbar-btn" id="btnOutdentTask" title="Outdent Task">← Outdent</button>
+          <button type="button" class="toolbar-btn" id="btnScrollToTask" title="Scroll Gantt Timeline to Selected Task (Ctrl+Shift+F5)">Scroll to Task</button>
+          <select id="ganttZoomSelect" class="toolbar-select" aria-label="Gantt Timescale Zoom" title="Gantt Timescale Zoom">
+            <option value="26">Zoom: Day</option>
+            <option value="16">Zoom: 3-Day</option>
+            <option value="10">Zoom: Week</option>
+            <option value="5">Zoom: Month</option>
+          </select>
+        </div>
+        <span class="toolbar-sep"></span>
+        <div class="toolbar-group">
+          <button type="button" class="toolbar-btn" id="btnWorkingTime" title="Configure Base Calendars, Shifts, and Resource PTO Exceptions">Change Working Time</button>
+          <select id="baselineSlotSelect" class="toolbar-select" aria-label="Active Baseline Slot" title="Active Baseline Slot (0..10 in MSP_TASK_BASELINES)">
+            <option value="0">Baseline (0)</option>
+            <option value="1">Baseline 1</option>
+            <option value="2">Baseline 2</option>
+            <option value="3">Baseline 3</option>
+            <option value="4">Baseline 4</option>
+            <option value="5">Baseline 5</option>
+            <option value="6">Baseline 6</option>
+            <option value="7">Baseline 7</option>
+            <option value="8">Baseline 8</option>
+            <option value="9">Baseline 9</option>
+            <option value="10">Baseline 10</option>
+          </select>
+          <button type="button" class="toolbar-btn" id="btnSetBaseline" title="Snapshot current schedule into selected Baseline slot (0..10)">Set Baseline</button>
+          <button type="button" class="toolbar-btn" id="btnClearBaseline" title="Clear selected Baseline slot (0..10)">Clear Baseline</button>
+        </div>
+        <span class="toolbar-sep"></span>
+        <div class="toolbar-group">
+          <button type="button" class="toolbar-btn" id="btnLevelResources">Level Resources</button>
+          <button type="button" class="toolbar-btn" id="btnClearLeveling">Clear Leveling</button>
+        </div>
+        <span class="toolbar-sep"></span>
+        <div class="toolbar-group">
+          <select id="filterSelect" class="toolbar-select" aria-label="Filter Tasks" title="Filter Tasks (MPP4FltrDBSer)">
+            <option value="all">Filter: All Tasks</option>
+            <option value="critical">Critical Tasks</option>
+            <option value="milestones">Milestones</option>
+            <option value="inprogress">In-Progress Tasks</option>
+            <option value="incomplete">Incomplete (&lt;100%)</option>
+            <option value="overallocated">Overallocated Tasks</option>
+          </select>
+          <select id="groupSelect" class="toolbar-select" aria-label="Group Tasks" title="Group By (MPP9GrpDBSer)">
+            <option value="none">Group: None (WBS)</option>
+            <option value="sprint">Group by Sprint</option>
+            <option value="resource">Group by Resource</option>
+            <option value="status">Group by Status</option>
+          </select>
+          <select id="sortSelect" class="toolbar-select" aria-label="Sort Tasks" title="Sort Tasks">
+            <option value="id">Sort: ID (#)</option>
+            <option value="start">Sort: Start Date</option>
+            <option value="finish">Sort: Finish Date</option>
+            <option value="duration">Sort: Duration</option>
+            <option value="cost">Sort: Cost (High→Low)</option>
+            <option value="priority">Sort: Priority (High→Low)</option>
+          </select>
+          <input type="search" id="taskSearchInput" class="toolbar-search" placeholder="Search tasks…" aria-label="Search Tasks">
+        </div>
+        <span class="toolbar-sep"></span>
+        <div class="toolbar-group">
+          <label class="toolbar-Check" title="Show/Hide Top Project Timeline Callout Bar">
+            <input type="checkbox" id="chkTimelineBar" checked>
+            Timeline
+          </label>
+          <label class="toolbar-Check" title="Highlight cells affected by the last schedule recalculation">
+            <input type="checkbox" id="chkHighlightChanges" checked>
+            Change Highlighting
+          </label>
+          <label class="toolbar-Check">
+            <input type="checkbox" id="chkCriticalPath" checked>
+            Critical Path
+          </label>
+          <label class="toolbar-Check">
+            <input type="checkbox" id="chkBaseline" checked>
+            Baseline
+          </label>
+          <label class="toolbar-Check">
+            <input type="checkbox" id="chkSlack" checked>
+            Slack
+          </label>
+          <label class="toolbar-Check">
+            <input type="checkbox" id="chkDetailsPane" checked>
+            Details Pane
+          </label>
+        </div>
+        <div class="toolbar-spacer"></div>
+        <div class="toolbar-group">
+          <button type="button" class="toolbar-btn" id="btnReset">Reset Demo</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="errorBanner" class="error-strip" hidden></div>
+
+    <!-- Top Project Timeline Callout Bar (PjViewType.pjTimeline) -->
+    <div id="timelineBarPane" class="timeline-bar-pane">
+      <svg id="timelineBarSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+    </div>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- VIEW 1: GANTT CHART (Split Sheet + Timeline + Bottom Details Pane) -->
+      <section id="view-gantt" class="view-surface active">
+        <div class="gantt-split" id="ganttSplit">
+          <div tabindex="0" role="region" aria-labelledby="wbs-table-caption" class="sheet-pane table-wrapper" id="sheetScroll">
+            <table class="grid-table" id="wbsTable">
+              <caption id="wbs-table-caption" class="sr-only">Task Sheet</caption>
+              <thead>
+                <tr id="wbsHeaderRow">
+                  <th class="col-id">#</th>
+                  <th class="col-info">i</th>
+                  <th class="col-mode">Mode</th>
+                  <th class="col-wbs">WBS</th>
+                  <th class="col-name">Task Name</th>
+                  <th class="col-dur">Duration</th>
+                  <th class="col-date">Start</th>
+                  <th class="col-date">Finish</th>
+                  <th class="col-pred">Predecessors</th>
+                  <th class="col-res">Resource Names</th>
+                  <th class="col-pct">% Comp</th>
+                </tr>
+              </thead>
+              <tbody id="wbsTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="splitter" id="paneSplitter" title="Drag to resize"></div>
+
+          <div class="timeline-pane" id="ganttScroll">
+            <svg id="ganttSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+          </div>
+        </div>
+
+        <div class="details-splitter" id="detailsSplitter" title="Drag to resize bottom pane"></div>
+
+        <!-- Classic MS Project Bottom Split Details View (Task Form + Resource Usage Histogram) -->
+        <div class="details-pane" id="detailsPane">
+          <div class="details-header">
+            <div class="details-tabs">
+              <button type="button" class="details-tab active" data-dtab="taskform">Task Form (Assignments &amp; Predecessors)</button>
+              <button type="button" class="details-tab" data-dtab="histogram">Resource Usage Histogram</button>
+            </div>
+            <span class="details-hint">Tip: Drag Gantt bars horizontally to reschedule · Drag right bar edge to resize duration · Drag top connector dot to another bar to link</span>
+          </div>
+
+          <!-- Sub-pane A: Task Form -->
+          <div class="details-body" id="dtab-taskform">
+            <div class="taskform-grid">
+              <div class="tf-section">
+                <div class="tf-head">
+                  <strong id="tfTaskTitle">Select a task</strong>
+                  <span id="tfDriverBadge" class="tf-driver"></span>
+                </div>
+                <div class="tf-row">
+                  <label>Task Type
+                    <select id="tfTaskType">
+                      <option value="0">Fixed Units</option>
+                      <option value="1">Fixed Duration</option>
+                      <option value="2">Fixed Work</option>
+                    </select>
+                  </label>
+                  <label>Constraint
+                    <select id="tfConstraintType">
+                      <option value="0">As Soon As Possible</option>
+                      <option value="1">As Late As Possible</option>
+                      <option value="2">Must Start On</option>
+                      <option value="3">Must Finish On</option>
+                      <option value="4">Start No Earlier Than</option>
+                      <option value="5">Start No Later Than</option>
+                      <option value="6">Finish No Earlier Than</option>
+                      <option value="7">Finish No Later Than</option>
+                    </select>
+                  </label>
+                  <label>Constraint Date
+                    <input type="date" id="tfConstraintDate">
+                  </label>
+                  <label>Work (hrs)
+                    <input type="text" id="tfWorkHrs" readonly>
+                  </label>
+                  <button type="button" class="toolbar-btn primary" id="btnSaveTaskForm" style="align-self:end">Apply</button>
+                </div>
+              </div>
+
+              <div class="tf-section">
+                <div class="tf-head">
+                  <strong>Resource Assignments</strong>
+                  <button type="button" class="toolbar-btn" id="btnAddAssnRow">+ Assign Resource</button>
+                </div>
+                <div class="tf-table-scroll">
+                  <table class="mini-table">
+                    <thead>
+                      <tr>
+                        <th>Resource Name</th>
+                        <th style="inline-size:70px">Units (%)</th>
+                        <th style="inline-size:75px">Work (hrs)</th>
+                        <th style="inline-size:105px">Contour</th>
+                        <th style="inline-size:88px">Rate Table</th>
+                        <th style="inline-size:30px"></th>
+                      </tr>
+                    </thead>
+                    <tbody id="tfAssnBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="tf-section">
+                <div class="tf-head">
+                  <strong>Predecessors</strong>
+                  <span style="color:var(--text-sub);font-size:11px">Format: <code>2FS+1d, 4SS</code></span>
+                </div>
+                <div class="tf-row">
+                  <label style="flex:1">Predecessor Expression
+                    <input type="text" id="tfPredInput" placeholder="e.g. 2FS+1d, 3SS">
+                  </label>
+                  <button type="button" class="toolbar-btn" id="btnApplyPreds" style="align-self:end">Update Links</button>
+                </div>
+                <div id="tfScheduleDates" class="tf-dates-info"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sub-pane B: Resource Usage Histogram -->
+          <div class="details-body" id="dtab-histogram" hidden>
+            <div class="histogram-toolbar">
+              <label for="histResourceSelect">Resource:</label>
+              <select id="histResourceSelect"></select>
+              <span id="histSummaryText" style="color:var(--text-sub)"></span>
+            </div>
+            <div class="histogram-scroll">
+              <svg id="histogramSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 1B: TASK USAGE (Timephased Task -> Assignment Daily Matrix + Contours + Rate Tables A-E) -->
+      <section id="view-task-usage" class="view-surface" hidden>
+        <div class="subbar">
+          <label for="tuMetricSelect">Timephased Values:</label>
+          <select id="tuMetricSelect">
+            <option value="work">Work (hours / day)</option>
+            <option value="cost">Cost ($ / day)</option>
+          </select>
+          <span class="toolbar-sep"></span>
+          <span style="color:var(--text-sub)">Hierarchy: Task → Assigned Resources · Edit Contour, Cost Rate Table (A–E), or any daily work cell inline to contour timephased hours.</span>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="tu-table-caption" class="sheet-pane full-sheet table-wrapper">
+          <table class="grid-table usage-table" id="taskUsageTable">
+            <caption id="tu-table-caption" class="sr-only">Task Usage Timephased Sheet</caption>
+            <thead id="taskUsageHead"></thead>
+            <tbody id="taskUsageBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 1C: RESOURCE USAGE (Timephased Resource -> Assigned Tasks Daily Matrix + Overallocations + Rate Tables A-E) -->
+      <section id="view-res-usage" class="view-surface" hidden>
+        <div class="subbar">
+          <label for="ruMetricSelect">Timephased Values:</label>
+          <select id="ruMetricSelect">
+            <option value="work">Work (hours / day)</option>
+            <option value="cost">Cost ($ / day)</option>
+          </select>
+          <span class="toolbar-sep"></span>
+          <span style="color:var(--text-sub)">Hierarchy: Resource → Assigned Tasks · Red daily cells indicate overallocated resource days (&gt; Max Units). Edit daily hours or Rate Table (A–E) inline.</span>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="ru-table-caption" class="sheet-pane full-sheet table-wrapper">
+          <table class="grid-table usage-table" id="resUsageTable">
+            <caption id="ru-table-caption" class="sr-only">Resource Usage Timephased Sheet</caption>
+            <thead id="resUsageHead"></thead>
+            <tbody id="resUsageBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 2: TASK BOARD -->
+      <section id="view-board" class="view-surface" hidden>
+        <div class="subbar">
+          <label for="sprintFilter">Sprint:</label>
+          <select id="sprintFilter">
+            <option value="all">All Sprints</option>
+          </select>
+        </div>
+        <div class="board-columns" id="kanbanGrid"></div>
+      </section>
+
+      <!-- VIEW 3: RESOURCE SHEET (Inline Editable + Add Resource + Cost Rate Tables A-E) -->
+      <section id="view-resources" class="view-surface" hidden>
+        <div class="subbar">
+          <button type="button" class="toolbar-btn primary" id="btnAddResource">+ Add Resource</button>
+          <span class="toolbar-sep"></span>
+          <label for="resRateTableSelect">Cost Rate Table:</label>
+          <select id="resRateTableSelect">
+            <option value="0">Table A (Default)</option>
+            <option value="1">Table B (Internal — 0.85x)</option>
+            <option value="2">Table C (Contractor — 1.25x)</option>
+            <option value="3">Table D (Premium — 1.50x)</option>
+            <option value="4">Table E (Executive — 2.00x)</option>
+          </select>
+          <span class="toolbar-sep"></span>
+          <span style="color:var(--text-sub)">Edit Resource Name, Max Units, or Std/Ovt/Per-Use Rates for the selected Rate Table (A–E) inline.</span>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="res-table-caption" class="sheet-pane full-sheet table-wrapper">
+          <table class="grid-table" id="resTable">
+            <caption id="res-table-caption" class="sr-only">Resource Sheet</caption>
+            <thead>
+              <tr>
+                <th class="col-id">ID</th>
+                <th class="col-info">i</th>
+                <th>Resource Name</th>
+                <th>Type</th>
+                <th>Initials</th>
+                <th>Group</th>
+                <th class="num">Max. Units (%)</th>
+                <th class="num">Peak (%)</th>
+                <th class="num">Std. Rate ($/h)</th>
+                <th class="num">Ovt. Rate ($/h)</th>
+                <th class="num">Cost/Use ($)</th>
+                <th class="num">Work</th>
+                <th class="num">Cost</th>
+              </tr>
+            </thead>
+            <tbody id="resTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 4: EARNED VALUE SHEET -->
+      <section id="view-evm" class="view-surface" hidden>
+        <div tabindex="0" role="region" aria-labelledby="evm-table-caption" class="sheet-pane full-sheet table-wrapper">
+          <table class="grid-table" id="evmTable">
+            <caption id="evm-table-caption" class="sr-only">Earned Value Table</caption>
+            <thead>
+              <tr>
+                <th class="col-id">ID</th>
+                <th class="col-name">Task Name</th>
+                <th class="num">Planned Value (BCWS)</th>
+                <th class="num">Earned Value (BCWP)</th>
+                <th class="num">Actual Cost (ACWP)</th>
+                <th class="num">SV</th>
+                <th class="num">CV</th>
+                <th class="num">SPI</th>
+                <th class="num">CPI</th>
+                <th class="num">Baseline (BAC)</th>
+                <th class="num">EAC</th>
+                <th class="num">VAC</th>
+              </tr>
+            </thead>
+            <tbody id="evmTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 5: NETWORK DIAGRAM / PERT CHART & PERT 3-POINT ESTIMATION (PjViewType.pjNetworkDiagram) -->
+      <section id="view-network" class="view-surface" hidden>
+        <div class="subbar">
+          <div class="details-tabs">
+            <button type="button" class="details-tab net-subtab active" data-nettab="diagram">PERT Network Diagram</button>
+            <button type="button" class="details-tab net-subtab" data-nettab="pert">PERT 3-Point Analysis (O / M / P)</button>
+          </div>
+          <span class="toolbar-sep"></span>
+          <div id="netDiagramControls" class="toolbar-group">
+            <label class="toolbar-Check">
+              <input type="checkbox" id="chkNetSummaries" checked>
+              Show Summary Tasks
+            </label>
+            <label class="toolbar-Check">
+              <input type="checkbox" id="chkNetCritical" checked>
+              Highlight Critical Path
+            </label>
+            <span style="color:var(--text-sub)">Red Border = Critical Task · Blue Border = Standard Task · Angled Corners = Milestone</span>
+          </div>
+          <div id="netPertControls" class="toolbar-group" hidden>
+            <label style="display:inline-flex;align-items:center;gap:4px">Weights (O:M:P):
+              <input type="number" id="pertWeightOpt" min="0" max="10" value="1" style="inline-size:42px;block-size:24px">
+              <input type="number" id="pertWeightExp" min="0" max="10" value="4" style="inline-size:42px;block-size:24px">
+              <input type="number" id="pertWeightPess" min="0" max="10" value="1" style="inline-size:42px;block-size:24px">
+            </label>
+            <button type="button" class="toolbar-btn primary" id="btnApplyPert">Apply Te to Task Durations</button>
+            <span id="pertSummaryBadge" style="color:var(--proj-green);font-weight:600;margin-inline-start:6px"></span>
+          </div>
+        </div>
+        <div class="network-scroll" id="networkScroll">
+          <svg id="networkSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+        <div tabindex="0" role="region" aria-labelledby="pert-table-caption" class="sheet-pane full-sheet table-wrapper" id="pertSheetWrap" hidden>
+          <table class="grid-table" id="pertTable">
+            <caption id="pert-table-caption" class="sr-only">PERT 3-Point Duration Estimation Sheet</caption>
+            <thead>
+              <tr>
+                <th class="col-id">#</th>
+                <th class="col-name">Task Name</th>
+                <th class="num" style="inline-size:105px">Current Dur (d)</th>
+                <th class="num" style="inline-size:115px">Optimistic O (d)</th>
+                <th class="num" style="inline-size:115px">Most Likely M (d)</th>
+                <th class="num" style="inline-size:115px">Pessimistic P (d)</th>
+                <th class="num" style="inline-size:125px">Expected Te (d)</th>
+                <th class="num" style="inline-size:115px">Std Dev σ (d)</th>
+                <th class="num" style="inline-size:110px">Variance σ²</th>
+                <th style="inline-size:90px">Critical</th>
+              </tr>
+            </thead>
+            <tbody id="pertTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 6: VISUAL PROJECT REPORTS (PjReportType: Burndown, Cash Flow & EVM S-Curve, Resource Cost Overview) -->
+      <section id="view-reports" class="view-surface" hidden>
+        <div class="subbar">
+          <span style="font-weight:600;color:var(--proj-green)">Project Reports (MPP4RprtDBSer)</span>
+          <span class="toolbar-sep"></span>
+          <span style="color:var(--text-sub)">Live timephased charts computed from baseline, actual progress, work contours, and Cost Rate Tables (A–E).</span>
+        </div>
+        <div class="reports-scroll">
+          <div class="reports-grid">
+            <div class="report-panel">
+              <div class="report-panel-header">
+                <strong>1. Cumulative Cost &amp; Earned Value S-Curve (BCWS vs. BCWP vs. ACWP)</strong>
+                <span id="repEvmCaption" class="report-sub"></span>
+              </div>
+              <div class="report-svg-wrap">
+                <svg id="repSCurveSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+              </div>
+            </div>
+
+            <div class="report-panel">
+              <div class="report-panel-header">
+                <strong>2. Project Work Burndown (Ideal vs. Scheduled Remaining Work Hours)</strong>
+                <span id="repBurndownCaption" class="report-sub"></span>
+              </div>
+              <div class="report-svg-wrap">
+                <svg id="repBurndownSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+              </div>
+            </div>
+
+            <div class="report-panel report-panel-wide">
+              <div class="report-panel-header">
+                <strong>3. Resource Cost &amp; Work Breakdown (Actual vs. Remaining Cost by Resource)</strong>
+                <span id="repResCaption" class="report-sub"></span>
+              </div>
+              <div class="report-svg-wrap">
+                <svg id="repResourceSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 7: TEAM PLANNER (PjViewType.pjTeamPlanner: Resource Swimlanes + Drag-and-Drop Reassignment) -->
+      <section id="view-team-planner" class="view-surface" hidden>
+        <div class="subbar">
+          <span style="font-weight:600;color:var(--proj-green)">Team Planner (Resource Swimlanes)</span>
+          <span class="toolbar-sep"></span>
+          <span style="color:var(--text-sub)">Each row shows a Resource's assigned tasks on the timeline · Overlapping tasks on the same resource stack in red · Drag any task pill vertically onto another resource row to reassign it.</span>
+        </div>
+        <div class="tp-swimlane-scroll" id="teamPlannerContainer"></div>
+      </section>
+
+      <!-- VIEW 8: MONTHLY CALENDAR VIEW (PjViewType.pjCalendar) -->
+      <section id="view-calendar" class="view-surface" hidden>
+        <div class="subbar">
+          <button type="button" class="toolbar-btn" id="btnCalPrevMonth">◀ Prev Month</button>
+          <strong id="calMonthTitle" style="min-inline-size:135px;text-align:center">November 2026</strong>
+          <button type="button" class="toolbar-btn" id="btnCalNextMonth">Next Month ▶</button>
+          <span class="toolbar-sep"></span>
+          <span style="color:var(--text-sub)">7-Day Monthly Schedule Grid · Red = Critical Task · Green = 100% Complete · Click any task bar to open Task Information.</span>
+        </div>
+        <div class="cal-month-scroll">
+          <div class="cal-weekday-header">
+            <div>Sunday</div>
+            <div>Monday</div>
+            <div>Tuesday</div>
+            <div>Wednesday</div>
+            <div>Thursday</div>
+            <div>Friday</div>
+            <div>Saturday</div>
+          </div>
+          <div class="cal-month-grid" id="calMonthGrid"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Status Bar -->
+    <footer class="statusbar">
+      <span id="statusTaskCount">12 Tasks</span>
+      <span class="status-sep">|</span>
+      <span id="statusDates">Start: — · Finish: —</span>
+      <span class="status-sep">|</span>
+      <span id="statusCost">Total Cost: —</span>
+      <span class="status-sep">|</span>
+      <span id="statusBaseline">Baseline: Saved</span>
+      <div class="status-right">
+        <span id="statusMode">Keyboard: Arrows / Enter / Tab to navigate · Del to delete task</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- TASK INFORMATION DIALOG -->
+  <dialog id="taskDialog" closedby="any" aria-labelledby="taskDialogTitle">
+    <form id="taskForm" method="dialog">
+      <div class="dlg-header">
+        <h2 id="taskDialogTitle">Task Information</h2>
+        <button type="button" class="dlg-close" id="btnCloseTaskDialog" aria-label="Close">✕</button>
+      </div>
+
+      <div class="dlg-body">
+        <input type="hidden" id="editTaskUid">
+
+        <div class="dlg-grid">
+          <label class="span-2">
+            Name
+            <input type="text" id="editTaskName" required>
+          </label>
+
+          <label>
+            Duration (days)
+            <input type="number" id="editTaskDuration" min="0" max="365" step="0.5" required>
+          </label>
+
+          <label>
+            % Complete
+            <input type="number" id="editTaskPct" min="0" max="100" step="5">
+          </label>
+
+          <label>
+            Schedule Mode
+            <select id="editTaskManual">
+              <option value="false">Auto Scheduled</option>
+              <option value="true">Manually Scheduled</option>
+            </select>
+          </label>
+
+          <label>
+            Task Type
+            <select id="editTaskType">
+              <option value="0">Fixed Units</option>
+              <option value="1">Fixed Duration</option>
+              <option value="2">Fixed Work</option>
+            </select>
+          </label>
+
+          <label>
+            Constraint Type
+            <select id="editConstraintType">
+              <option value="0">As Soon As Possible</option>
+              <option value="1">As Late As Possible</option>
+              <option value="2">Must Start On</option>
+              <option value="3">Must Finish On</option>
+              <option value="4">Start No Earlier Than</option>
+              <option value="5">Start No Later Than</option>
+              <option value="6">Finish No Earlier Than</option>
+              <option value="7">Finish No Later Than</option>
+            </select>
+          </label>
+
+          <label>
+            Constraint Date
+            <input type="date" id="editConstraintDate">
+          </label>
+
+          <label>
+            Deadline
+            <input type="date" id="editDeadlineDate">
+          </label>
+
+          <label>
+            Priority (0–1000)
+            <input type="number" id="editTaskPriority" min="0" max="1000" step="50">
+          </label>
+
+          <label>
+            Fixed Cost ($)
+            <input type="number" id="editFixedCost" min="0" step="50">
+          </label>
+
+          <label>
+            Board Status
+            <select id="editBoardCol">
+              <option value="1">Backlog</option>
+              <option value="2">In Progress</option>
+              <option value="3">In Review / QA</option>
+              <option value="4">Done</option>
+            </select>
+          </label>
+
+          <label>
+            Sprint
+            <select id="editSprint">
+              <option value="1">Sprint 1</option>
+              <option value="2">Sprint 2</option>
+              <option value="3">Sprint 3</option>
+            </select>
+          </label>
+
+          <label class="span-2">
+            Task Calendar (Overrides Project Base Calendar)
+            <select id="editTaskCalendar">
+              <option value="">(Default Project Calendar)</option>
+              <option value="cal-standard">Standard (Mon–Fri 8:00–17:00)</option>
+              <option value="cal-24hours">24 Hours (7 Days/Week, 00:00–24:00)</option>
+              <option value="cal-night">Night Shift (Mon–Fri 16:00–24:00)</option>
+            </select>
+          </label>
+
+          <label>
+            PERT Optimistic O (days)
+            <input type="number" id="editPertOpt" min="0" max="365" step="0.5">
+          </label>
+          <label>
+            PERT Most Likely M (days)
+            <input type="number" id="editPertExp" min="0" max="365" step="0.5">
+          </label>
+          <label class="span-2">
+            PERT Pessimistic P (days)
+            <input type="number" id="editPertPess" min="0" max="365" step="0.5">
+          </label>
+        </div>
+
+        <div class="dlg-schedule-summary" id="dlgScheduleSummary"></div>
+      </div>
+
+      <div class="dlg-footer">
+        <button type="button" class="toolbar-btn" id="btnCancelTaskDialog">Cancel</button>
+        <button type="submit" class="toolbar-btn primary">OK</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ADD TASK DIALOG -->
+  <dialog id="newTaskDialog" closedby="any" aria-labelledby="newTaskDialogTitle">
+    <form id="newTaskForm" method="dialog">
+      <div class="dlg-header">
+        <h2 id="newTaskDialogTitle">Insert Task</h2>
+        <button type="button" class="dlg-close" id="btnCloseNewTaskDialog" aria-label="Close">✕</button>
+      </div>
+      <div class="dlg-body">
+        <div class="dlg-grid">
+          <label class="span-2">
+            Task Name
+            <input type="text" id="newTaskName" required>
+          </label>
+          <label>
+            Outline Parent
+            <select id="newTaskParent"></select>
+          </label>
+          <label>
+            Duration (days)
+            <input type="number" id="newTaskDuration" value="2" min="0" max="120" step="0.5" required>
+          </label>
+          <label>
+            Predecessor
+            <select id="newTaskPred"></select>
+          </label>
+          <label>
+            Link Type
+            <select id="newTaskLinkType">
+              <option value="1">Finish-to-Start (FS)</option>
+              <option value="3">Start-to-Start (SS)</option>
+              <option value="0">Finish-to-Finish (FF)</option>
+              <option value="2">Start-to-Finish (SF)</option>
+            </select>
+          </label>
+          <label>
+            Lag (days)
+            <input type="number" id="newTaskLag" value="0" step="0.5">
+          </label>
+          <label>
+            Resource
+            <select id="newTaskResource"></select>
+          </label>
+        </div>
+      </div>
+      <div class="dlg-footer">
+        <button type="button" class="toolbar-btn" id="btnCancelNewTaskDialog">Cancel</button>
+        <button type="submit" class="toolbar-btn primary">Insert</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- CHANGE WORKING TIME DIALOG (Calendar & Shifts & Holidays Editor) -->
+  <dialog id="calendarDialog" closedby="any" aria-labelledby="calendarDialogTitle">
+    <form id="calendarForm" method="dialog">
+      <div class="dlg-header">
+        <h2 id="calendarDialogTitle">Change Working Time</h2>
+        <button type="button" class="dlg-close" id="btnCloseCalendarDialog" aria-label="Close">✕</button>
+      </div>
+      <div class="dlg-body">
+        <div class="dlg-grid">
+          <label class="span-2">
+            For Calendar (Base Calendar or Individual Resource PTO / Vacation Calendar)
+            <select id="calTargetSelect"></select>
+          </label>
+
+          <label class="span-2" id="calDowWrap">
+            Work Week Days
+            <div class="dow-checks" id="calDowChecks">
+              <label><input type="checkbox" value="0"> Sun</label>
+              <label><input type="checkbox" value="1" checked> Mon</label>
+              <label><input type="checkbox" value="2" checked> Tue</label>
+              <label><input type="checkbox" value="3" checked> Wed</label>
+              <label><input type="checkbox" value="4" checked> Thu</label>
+              <label><input type="checkbox" value="5" checked> Fri</label>
+              <label><input type="checkbox" value="6"> Sat</label>
+            </div>
+          </label>
+
+          <label>
+            Shift 1 Start
+            <input type="time" id="calShift1Start" value="08:00" required>
+          </label>
+          <label>
+            Shift 1 Finish
+            <input type="time" id="calShift1End" value="12:00" required>
+          </label>
+
+          <label>
+            Shift 2 Start
+            <input type="time" id="calShift2Start" value="13:00" required>
+          </label>
+          <label>
+            Shift 2 Finish
+            <input type="time" id="calShift2End" value="17:00" required>
+          </label>
+        </div>
+
+        <div style="margin-block-start:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-block-end:6px">
+            <strong>Exceptions / Holidays (Non-Working Days)</strong>
+            <div style="display:flex;gap:4px">
+              <input type="date" id="newExDate" style="block-size:24px;font-size:11px">
+              <input type="text" id="newExName" placeholder="Holiday name" style="block-size:24px;font-size:11px;inline-size:130px">
+              <button type="button" class="toolbar-btn" id="btnAddException">+ Add</button>
+            </div>
+          </div>
+          <table class="mini-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Holiday / Exception Name</th>
+                <th style="inline-size:40px"></th>
+              </tr>
+            </thead>
+            <tbody id="calExceptionsBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="dlg-footer">
+        <button type="button" class="toolbar-btn" id="btnCancelCalendarDialog">Cancel</button>
+        <button type="submit" class="toolbar-btn primary">Apply &amp; Recalculate</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- NEW PROJECT DIALOG -->
+  <dialog id="newProjectDialog" closedby="any" aria-labelledby="newProjectDialogTitle">
+    <form id="newProjectForm" method="dialog">
+      <div class="dlg-header">
+        <h2 id="newProjectDialogTitle">Create New Project</h2>
+        <button type="button" class="dlg-close" id="btnCloseNewProjDialog" aria-label="Close">✕</button>
+      </div>
+      <div class="dlg-body">
+        <div class="dlg-grid">
+          <label class="span-2">
+            Project Name
+            <input type="text" id="newProjName" placeholder="e.g., Q1 Infrastructure Upgrade" required>
+          </label>
+          <label class="span-2">
+            Project Start Date
+            <input type="date" id="newProjStart" value="2026-11-23" required>
+          </label>
+        </div>
+      </div>
+      <div class="dlg-footer">
+        <button type="button" class="toolbar-btn" id="btnCancelNewProjDialog">Cancel</button>
+        <button type="submit" class="toolbar-btn primary">Create Project</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ADD COLUMN DIALOG (Built-in MSP_TASKS Fields + Custom Fields Text1..30, Cost1..10, etc.) -->
+  <dialog id="addColumnDialog" closedby="any" aria-labelledby="addColumnDialogTitle">
+    <form id="addColumnForm" method="dialog">
+      <div class="dlg-header">
+        <h2 id="addColumnDialogTitle">Insert Column</h2>
+        <button type="button" class="dlg-close" id="btnCloseAddColDialog" aria-label="Close">✕</button>
+      </div>
+      <div class="dlg-body">
+        <div class="dlg-grid">
+          <label class="span-2">
+            Column Source
+            <select id="addColMode">
+              <option value="builtin">Built-in Project Field (Work, Cost, Slack, Priority, Baseline…)</option>
+              <option value="custom">New Custom Field (Text1..30, Cost1..10, Number1..20, Date1..10, Flag1..20)</option>
+            </select>
+          </label>
+
+          <label class="span-2" id="builtinFieldWrap">
+            Field Name
+            <select id="addColBuiltinField">
+              <option value="workMins">Work (hrs)</option>
+              <option value="cost">Cost ($)</option>
+              <option value="fixedCost">Fixed Cost ($)</option>
+              <option value="totalSlackMins">Total Slack (days)</option>
+              <option value="freeSlackMins">Free Slack (days)</option>
+              <option value="startVarianceMins">Start Variance (days)</option>
+              <option value="finishVarianceMins">Finish Variance (days)</option>
+              <option value="costVarianceBaseline">Cost Variance ($)</option>
+              <option value="workVarianceMins">Work Variance (hrs)</option>
+              <option value="calUid">Task Calendar</option>
+              <option value="pertOptMins">PERT Optimistic (days)</option>
+              <option value="pertExpMins">PERT Most Likely (days)</option>
+              <option value="pertPessMins">PERT Pessimistic (days)</option>
+              <option value="pertExpectedMins">PERT Expected Te (days)</option>
+              <option value="pertStdDevMins">PERT Std Dev σ (days)</option>
+              <option value="priority">Priority (0–1000)</option>
+              <option value="constraintType">Constraint Type</option>
+              <option value="deadline">Deadline</option>
+              <option value="baselineStart">Baseline Start</option>
+              <option value="baselineFinish">Baseline Finish</option>
+              <option value="baselineCost">Baseline Cost ($)</option>
+              <option value="notes">Notes</option>
+            </select>
+          </label>
+
+          <label id="customTitleWrap" hidden>
+            Custom Column Title
+            <input type="text" id="addColCustomLabel" placeholder="e.g., Health Status or Net Delta">
+          </label>
+
+          <label id="customTypeWrap" hidden>
+            Custom Data Type
+            <select id="addColCustomType">
+              <option value="indicator">Graphical Indicator (🟢 / 🟡 / 🔴 Traffic Light)</option>
+              <option value="formula">Formula Expression (e.g. [Cost] - [BaselineCost])</option>
+              <option value="text">Text (Text1..30)</option>
+              <option value="number">Number (Number1..20)</option>
+              <option value="cost">Cost / Currency (Cost1..10)</option>
+              <option value="date">Date (Date1..10)</option>
+              <option value="flag">Yes/No Flag (Flag1..20)</option>
+            </select>
+          </label>
+
+          <label class="span-2" id="customFormulaWrap" hidden>
+            Formula Expression (leave blank on Indicator for automatic Schedule &amp; Cost Health)
+            <input type="text" id="addColFormulaInput" placeholder="e.g. [Cost] - [BaselineCost]  or  [Duration] * 8">
+          </label>
+        </div>
+      </div>
+      <div class="dlg-footer">
+        <button type="button" class="toolbar-btn" id="btnCancelAddColDialog">Cancel</button>
+        <button type="submit" class="toolbar-btn primary">Insert Column</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- PROJECT INFORMATION & CALCULATION OPTIONS DIALOG -->
+  <dialog id="projectInfoDialog" closedby="any" aria-labelledby="projInfoDialogTitle">
+    <form id="projectInfoForm" method="dialog">
+      <div class="dlg-header">
+        <h2 id="projInfoDialogTitle">Project Information &amp; Calculation Options</h2>
+        <button type="button" class="dlg-close" id="btnCloseProjInfoDialog" aria-label="Close">✕</button>
+      </div>
+      <div class="dlg-body">
+        <div class="dlg-grid">
+          <label class="span-2">
+            Project Name
+            <input type="text" id="piName" required>
+          </label>
+          <label>
+            Project Manager
+            <input type="text" id="piManager">
+          </label>
+          <label>
+            Hours Per Working Day
+            <input type="number" id="piHoursPerDay" min="1" max="24" step="1" value="8">
+          </label>
+          <label>
+            Project Start Date
+            <input type="date" id="piStartDate" required>
+          </label>
+          <label>
+            Status Date (EVM &amp; Gantt Line)
+            <input type="date" id="piStatusDate" required>
+          </label>
+          <label>
+            Critical Slack Threshold (days)
+            <input type="number" id="piCritSlackDays" min="0" max="30" step="0.5" value="0">
+          </label>
+          <label>
+            Earned Value Method
+            <select id="piEvMethod">
+              <option value="0">% Complete</option>
+              <option value="1">Physical % Complete</option>
+            </select>
+          </label>
+          <label class="span-2" style="flex-direction:row;align-items:center;gap:8px;color:var(--text-main);cursor:pointer">
+            <input type="checkbox" id="piMultipleCrit">
+            Calculate Multiple Critical Paths (unlinked sub-networks maintain independent critical paths)
+          </label>
+        </div>
+      </div>
+      <div class="dlg-footer">
+        <button type="button" class="toolbar-btn" id="btnCancelProjInfoDialog">Cancel</button>
+        <button type="submit" class="toolbar-btn primary">Apply</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- INSERT RECURRING TASK DIALOG (Tasks.AddRecurringTask) -->
+  <dialog id="recurringTaskDialog" closedby="any" aria-labelledby="recTaskDialogTitle">
+    <form id="recurringTaskForm" method="dialog">
+      <div class="dlg-header">
+        <h2 id="recTaskDialogTitle">Insert Recurring Task</h2>
+        <button type="button" class="dlg-close" id="btnCloseRecDialog" aria-label="Close">✕</button>
+      </div>
+      <div class="dlg-body">
+        <div class="dlg-grid">
+          <label class="span-2">
+            Task Series Name
+            <input type="text" id="recTaskName" value="Weekly Architecture &amp; Security Sync" required>
+          </label>
+          <label>
+            Recurrence Pattern
+            <select id="recFrequency">
+              <option value="weekly">Weekly</option>
+              <option value="biweekly">Biweekly (Every 2 Weeks)</option>
+              <option value="daily">Daily</option>
+            </select>
+          </label>
+          <label>
+            Day of Week
+            <select id="recDayOfWeek">
+              <option value="1">Monday</option>
+              <option value="2">Tuesday</option>
+              <option value="3">Wednesday</option>
+              <option value="4">Thursday</option>
+              <option value="5">Friday</option>
+            </select>
+          </label>
+          <label>
+            Number of Occurrences
+            <input type="number" id="recOccurrences" min="2" max="24" step="1" value="4" required>
+          </label>
+          <label>
+            Duration per Occurrence (days)
+            <input type="number" id="recDurationDays" min="0.25" max="5" step="0.25" value="0.5" required>
+          </label>
+          <label class="span-2">
+            Assigned Resource
+            <select id="recResource"></select>
+          </label>
+        </div>
+      </div>
+      <div class="dlg-footer">
+        <button type="button" class="toolbar-btn" id="btnCancelRecDialog">Cancel</button>
+        <button type="submit" class="toolbar-btn primary">Insert Series</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
